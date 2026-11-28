@@ -215,6 +215,7 @@ return {
     },
 
     ["regression"] = {
+        "generic_last_call_win",
         "normal_type_def",
         "expr_list_union_ctor",
         "builtin_type_info",

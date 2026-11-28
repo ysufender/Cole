@@ -1360,10 +1360,6 @@ fn evalBuiltin(self: *Folder, ptr: defines.DeclPtr, decl: *const Resolver.Declar
                     self.report("Unable to infer the type of undefined value.", .{});
                     return Error.MissingTypeSpecifier;
                 },
-            BI("unreachable") => {
-                self.report("Reached unreachable code.", .{});
-                return Error.UnreachableCodePath;
-            },
             else => {
                 self.report("Builtin '{s}' is not suitable in this context.", .{Resolver.builtins[decl.type]});
                 return Error.IllegalSyntax;

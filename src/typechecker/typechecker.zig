@@ -2389,10 +2389,6 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
                     else => break :blk expected,
                 }
             },
-            BuiltinIndex("unreachable") => {
-                _ = self.setFlag(.CoveredAllPaths, true);
-                return comptime Comptime.Folder.Builtin.Type("noreturn");
-            },
             else => {
                 self.report("Builtin '{s}' is not implemented.", .{Resolver.builtins[decl.type]});
                 return Error.NotImplemented;
