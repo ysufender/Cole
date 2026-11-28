@@ -131,3 +131,5 @@ Garbled out parts in the generated C files.
 ## $closed -- Comptime Bugs Again -- #64 -- @ysufender --
 ## $closed -- Undefined Aggregate Construction Bug -- #65 -- @ysufender --
 ## $closed -- QBE Dereferencing Issue -- #66 -- @ysufender --
+## $closed -- Comptime Caching Bug, Again -- #67 -- @ysufender --
+## $closed -- Unreachable Code Path Detection -- #68 -- @ysufender --
