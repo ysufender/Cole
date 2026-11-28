@@ -1121,6 +1121,11 @@ fn typecheckExpressionStatement(self: *Typechecker, exprPtr: defines.OpaquePtr) 
 
     const resultType = try self.typecheckExpression(exprPtr, null);
 
+    if (resultType == comptime Comptime.Folder.Builtin.Type("noreturn")) {
+        _ = self.setFlag(.CoveredAllPaths, true);
+        return;
+    }
+
     if (!self.typeTable.get(resultType).isZeroBit()) {
         self.report("Unhandled return value of type '{s}', consider using an explicit discard '_' instead.", .{
             try self.typeName(self.arena.allocator(), resultType),
@@ -1984,10 +1989,7 @@ pub fn typecheckBuiltinCall(self: *Typechecker, extraPtr: defines.ExpressionPtr,
         BI("typeName") => return comptime Comptime.Folder.Builtin.Type("[]u8"),
         BI("compileBreak") => return comptime Comptime.Folder.Builtin.Type("void"),
         BI("compileLog") => return comptime Comptime.Folder.Builtin.Type("void"),
-        BI("unreachable") => {
-            _ = self.setFlag(.CoveredAllPaths, true);
-            return comptime Comptime.Folder.Builtin.Type("noreturn");
-        },
+        BI("unreachable") => return comptime Comptime.Folder.Builtin.Type("noreturn"),
         BI("this") => comptime Comptime.Folder.Builtin.Type("type"),
         BI("isComptime") => comptime Comptime.Folder.Builtin.Type("bool"),
         BI("field") => self.typecheckFieldBuiltin(extraPtr,  expr),

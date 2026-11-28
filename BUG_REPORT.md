@@ -1,28 +1,3 @@
-## $open -- Unreachable Code Path Detection -- #68 -- @ysufender --
-
-In <code>std::collections::arraylist::ArrayList</code>, if the append function
-has an <code>unreachable()</code>, it breaks the unreachable path detection for some reason.
-
-### Reproduction --
-
-Remove the <code>unreachable()</code> from <code>ArrayList::append</code> and run the issue 67 reproduction.
-
-### Expected --
-
-Error of issue 67.
-
-### Received --
-
-<pre><code>
-error: Unreachable code detected.
-error: .... In /home/yusuf/proj/Cole/test/main.cole 13:16
-error:&emsp; let a: mut any = A::empty;
-error:&emsp;&emsp;&emsp;&emsp;^^^
-
-Cannot print stack trace: stack tracing is disabled
-error: Compiler exited with code 189 <UnreachableCodePath>
-</code></pre>
-
 ## $open -- Comptime Caching Bug, Again -- #67 -- @ysufender --
 
 No description. Reproduction should be clear enough.
@@ -215,3 +190,4 @@ Garbled out parts in the generated C files.
 ## $closed -- Comptime Bugs Again -- #64 -- @ysufender --
 ## $closed -- Undefined Aggregate Construction Bug -- #65 -- @ysufender --
 ## $closed -- QBE Dereferencing Issue -- #66 -- @ysufender --
+## $closed -- Unreachable Code Path Detection -- #68 -- @ysufender --

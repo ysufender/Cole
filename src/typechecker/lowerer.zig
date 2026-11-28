@@ -238,24 +238,7 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
         },
 
         .Bool => |boolValue| .{ .Integer = .{ .u8 = if (boolValue) 1 else 0 }, },
-        .Void => if (false) {
-            self.report(
-                "I don't even know what happened, but somehow you tried to "
-                ++ "create a constant value of type 'void'. I don't think that is "
-                ++ "really useful, since it only means that the statement should "
-                ++ "be comptime ran. Anyway, here is the place of this error message: "
-                ++ common.debug.locationString(@src())
-                ++ ". And here is also (hopefully) some stacktrace: ",
-                .{},
-            );
-
-            const _stderr = std.Io.File.stderr().writer(self.typechecker.context.io, &common.log.wbuf);
-            var stderr = _stderr.interface;
-            common.debug.stackTrace(@frameAddress(), &stderr);
-
-            return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
-        }
-        else .{ .Void = { } },
+        .Void => .{ .Void = { } },
 
         .Function => |func| fnc: {
             try self.typechecker.queueFunction(func);
