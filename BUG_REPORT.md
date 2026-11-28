@@ -1,62 +1,3 @@
-## $open -- Comptime Caching Bug, Again -- #67 -- @ysufender --
-
-No description. Reproduction should be clear enough.
-
-### Reproduction --
-
-<pre><code>
-import std::collections::arraylist;
-import std::c;
-import std::debug;
-
-let ArrayList = std::collections::arraylist::ArrayList;
-
-let A = ArrayList(u32);
-let B = ArrayList(*mut u8);
-
-let main = fn (args: [][]u8) -> i32 {
-&emsp;let gpa = std::c::Allocator;
-
-&emsp;let a: mut any = A::empty;
-&emsp;_ = a.&.append(gpa, 1);
-&emsp;std::debug::print("%", (u32))((a.items[0]));
-
-&emsp;let b: mut any = B::empty;
-&emsp;_ = b.&.append(gpa, undefined);
-&emsp;std::debug::print("%", (u32))((b.items.len));
-
-&emsp;return 0;
-};
-</code></pre>
-
-### Expected --
-
-<pre><code>
-1
-1
-</code></pre>
-
-### Received --
-
-<pre><code>
-error: Can't assign value of type 'mut []mut *mut u8' to value of type '[]mut u32'.
-error: .... In /home/yusuf/proj/Cole/stdlib/std/collections/arraylist.cole 47:38
-error:&emsp;&emsp;&emsp;&emsp;&emsp;&emsp; self.items = mem[0..0];
-error:&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;  ^^^
-error: ........ Required from '/home/yusuf/proj/Cole/stdlib/std/collections/arraylist.cole 78:17'
-error:&emsp;&emsp; pub let addOne = fn (self: *mut Self, allocator: Allocator) -> Res(u32, Error) {
-error:&emsp;&emsp;&emsp;&emsp; ^^^^^^
-error: ........ Required from '/home/yusuf/proj/Cole/stdlib/std/collections/arraylist.cole 66:17'
-error:&emsp;&emsp; pub let append = fn (self: *mut Self, allocator: Allocator, elem: T) -> Res(void, Error) {
-error:&emsp;&emsp;&emsp;&emsp; ^^^^^^
-error: ........ Required from '/home/yusuf/proj/Cole/test/main.cole 10:5'
-error: let main = fn (args: [][]u8) -> i32 {
-error:&emsp; ^^^^
-
-Cannot print stack trace: stack tracing is disabled
-error: Compiler exited with code 151 <TypeMismatch>
-</code></pre>
-
 ## $open -- Safety Checks on Debug Builds -- #62 -- @ysufender --
 
 Lowering paths lack safety checks on debug builds.
@@ -190,4 +131,5 @@ Garbled out parts in the generated C files.
 ## $closed -- Comptime Bugs Again -- #64 -- @ysufender --
 ## $closed -- Undefined Aggregate Construction Bug -- #65 -- @ysufender --
 ## $closed -- QBE Dereferencing Issue -- #66 -- @ysufender --
+## $closed -- Comptime Caching Bug, Again -- #67 -- @ysufender --
 ## $closed -- Unreachable Code Path Detection -- #68 -- @ysufender --

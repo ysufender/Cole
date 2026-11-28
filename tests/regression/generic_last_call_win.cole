@@ -11,12 +11,12 @@ let B = ArrayList(*mut u8);
 let main = fn (args: [][]u8) -> i32 {
     let gpa = std::c::Allocator;
 
-    let a = A::empty;
-    a.append(gpa, 1);
+    let a: mut any = A::empty;
+    _ = a.&.append(gpa, 1);
     std::debug::print("%", (u32))((a.items[0]));
 
-    let b = B::empty;
-    b.append(gpa, undefined);
+    let b: mut any = B::empty;
+    _ = b.&.append(gpa, undefined);
     std::debug::print("%", (u32))((b.items.len));
 
     return 0;

@@ -617,7 +617,7 @@ fn typecheckFor(self: *Typechecker, extraPtr: defines.OpaquePtr, expected: TypeI
             .file = self.currentFile,
             .expr = captureExpr,
         });
-        _ = try self.typecheckDecl(captureDecl, comptime Comptime.Folder.Builtin.Type("u32"));
+        _ = try self.declareCapture(captureDecl, comptime Comptime.Folder.Builtin.Type("u32"));
 
         const prev = self.setFlag(.InLoop, true);
         defer _ = self.setFlag(.InLoop, prev);
@@ -673,7 +673,7 @@ fn typecheckFor(self: *Typechecker, extraPtr: defines.OpaquePtr, expected: TypeI
             .file = self.currentFile,
             .expr = captureExpr,
         });
-        _ = try self.typecheckDecl(captureDecl, captureType);
+        _ = try self.declareCapture(captureDecl, captureType);
 
         const prev = self.setFlag(.InLoop, true);
         defer _ = self.setFlag(.InLoop, prev);
@@ -845,7 +845,7 @@ fn typecheckSwitchStatementOnUnion(
                     catch return common.debug.ShouldBeImpossible(self.context.log, @src())
             ].valueType;
 
-            _ = try self.typecheckDecl(captureDecl, captureType);
+            _ = try self.declareCapture(captureDecl, captureType);
 
             if (comptimeItem) |p| switch (self.folder.getValue(p)) {
                 .Union => |u| self.folder.declCache.put(self.folder.arena.allocator(), captureDecl, u.Value)
@@ -962,7 +962,7 @@ fn typecheckSwitchStatementOnEnum(
                 .expr = capture,
             });
 
-            _ = try self.typecheckDecl(captureDecl, itemTypeID);
+            _ = try self.declareCapture(captureDecl, itemTypeID);
         }
 
         const prevc = self.setFlag(.CoveredAllPaths, false);
@@ -3295,7 +3295,7 @@ fn typecheckSwitchOnUnion(
                     catch return common.debug.ShouldBeImpossible(self.context.log, @src())
             ].valueType;
 
-            _ = try self.typecheckDecl(captureDecl, captureType);
+            _ = try self.declareCapture(captureDecl, captureType);
 
             if (comptimeItem) |p| switch (self.folder.getValue(p)) {
                 .Union => |u| self.folder.declCache.put(self.folder.arena.allocator(), captureDecl, u.Value)
@@ -3430,7 +3430,7 @@ fn typecheckSwitchOnEnum(
                 .expr = firstCapture,
             });
 
-            _ = try self.typecheckDecl(captureDecl, itemTypeID);
+            _ = try self.declareCapture(captureDecl, itemTypeID);
         }
 
         const prevc = self.setFlag(.CoveredAllPaths, false);
@@ -4731,6 +4731,16 @@ pub fn hasMetadata(
             break :blk false;
         }
         else false;
+}
+
+fn declareCapture(self: *Typechecker, declPtr: defines.DeclPtr, ty: TypeID) Error!TypeID {
+    if (self.declCache.getPtr(declPtr)) |entry| {
+        if (entry.status == .NotChecked) {
+            entry.result = comptime Comptime.Folder.Builtin.Type("__incomplete");
+        }
+    }
+
+    return self.typecheckDecl(declPtr, ty);
 }
 
 fn unwrapMark(self: *Typechecker, exprPtr: defines.ExpressionPtr) defines.ExpressionPtr {
