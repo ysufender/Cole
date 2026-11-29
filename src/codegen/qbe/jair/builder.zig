@@ -507,6 +507,7 @@ fn identifier(self: *Builder, value: defines.Offset) Error!JAIR.Ptr {
     self.data.append(self.allocator, name) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, topLevel) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, @intFromBool(self.getFlag(.LValue))) catch return Error.AllocatorFailure;
+    self.data.append(self.allocator, @intFromBool(self.jir.types.get(self.jir.data[value + 2]) == .Function)) catch return Error.AllocatorFailure;
 
     const res = self.nodes.addOne(self.allocator) catch return Error.AllocatorFailure;
     self.nodes.set(res, .{
