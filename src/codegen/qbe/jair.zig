@@ -916,6 +916,7 @@ fn identifier(self: *JAIR, out: *Writer, node: *const Node) Error!u32 {
     const isParam = (self.data[node.value + 1] & 1) != 0;
     const valueType = node.type;
     const lvalue = self.data[node.value + 2] == 1;
+    const isFunction = self.data[node.value + 3] == 1;
 
     const res = self.allocTmp();
 
@@ -925,7 +926,7 @@ fn identifier(self: *JAIR, out: *Writer, node: *const Node) Error!u32 {
             name,
         });
 
-        if (!lvalue and self.isScalar(valueType)) {
+        if (!lvalue and !isFunction and self.isScalar(valueType)) {
             const loaded = self.allocTmp();
 
             try self.write(true, out, "%__tmp{d} =", .{loaded});
