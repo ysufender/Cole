@@ -21,7 +21,7 @@ pub let Hashable = struct {
             else -> return true;
         }
 
-        return unreachable();
+        unreachable();
     };
 
     pub let Trait = fn (T: type) -> type {
@@ -67,7 +67,7 @@ pub let generic = fn (T: type, H: type) -> Hasher(Hashable::Trait(T), H) {
         };
     }
 
-    return unreachable();
+    unreachable();
 };
 
 pub let FNV1a64 = struct {

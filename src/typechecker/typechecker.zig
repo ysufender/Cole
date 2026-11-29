@@ -2496,6 +2496,12 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
     };
     errdefer isPresent.value_ptr.status = .NotChecked;
 
+    // @Note the type of a declaration can't depend on how it is being used.
+    // Otherwise an lvalue use site leaks the LValue flag into the initializer,
+    // and indexing there yields a pointer to the element.
+    const prevLValue = self.setFlag(.LValue, false);
+    defer _ = self.setFlag(.LValue, prevLValue);
+
     const declType = try switch (decl.kind) {
         .Variable => self.typecheckVariableDef(&decl),
         .Namespace => {

@@ -119,7 +119,7 @@ pub let MemoryStream = struct {
             @Err -> return (@Err, ());
         }
 
-        return unreachable();
+        unreachable();
     };
 
     pub let readbuffer = fn (ctx: *mut void, buffer: []mut u8) -> Stream::Input::ReadLineResult {
@@ -147,7 +147,7 @@ pub let MemoryStream = struct {
             @Err -> return @Err;
         }
 
-        return unreachable();
+        unreachable();
     };
 
     pub let iseek = fn (ctx: *mut void, off: u32, base: Stream::Base) -> Stream::Result {

@@ -37,7 +37,7 @@ pub let format = fn (T: type) -> Formatter(T) {
         }
     }
 
-    return unreachable();
+    unreachable();
 };
 
 pub let write = fn (fmt: []u8, T: type) -> *fn (T, OStream) -> void {

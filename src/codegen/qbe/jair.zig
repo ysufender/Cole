@@ -677,9 +677,17 @@ fn generateExpr(self: *JAIR, out: *Writer, ptr: Ptr) Error!u32 {
         .StatementExpr => return self.stmtExpr(out, &node),
         .Construct => return self.construct(out, &node),
 
-        .Store, .Code, .FunctionDef,
+        .Code => {
+            const res = self.allocTmp();
+            return res;
+        },
+
+        .Store, .FunctionDef,
         .VariableDef, .Exit, .JumpIf,
-        .Jump, .Label, .Return, .Scope, => return Error.ShouldBeImpossible,
+        .Jump, .Label, .Return, .Scope, => |s| {
+            common.log.err("Unreachable '{s}'", .{@tagName(s)});
+            return common.debug.ShouldBeImpossible(undefined, @src());
+        },
     }
 }
 
@@ -717,7 +725,7 @@ fn construct(self: *JAIR, out: *Writer, node: *const Node) Error!u32 {
                         fieldIdx,
                         self.strings[self.typeNames.get(node.type).?],
                     });
-                    return Error.ShouldBeImpossible;
+                    return common.debug.ShouldBeImpossible(undefined, @src());
                 }
                 const ft = agg.fields[fieldIdx];
                 fieldIdx += 1;
@@ -1116,7 +1124,7 @@ fn invert(self: *JAIR, out: *Writer, node: *const Node) Error!u32 {
             try self.write(false, out, " xor %__tmp{d}, -1\n", .{operand});
         },
         .Double, .Single => {
-            return Error.ShouldBeImpossible;
+            return common.debug.ShouldBeImpossible(undefined, @src());
         },
         .Byte => {
             try self.write(true, out, "%__tmp{d} =", .{res});

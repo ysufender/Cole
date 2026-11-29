@@ -310,21 +310,14 @@ fn dot(self: *Builder, value: defines.Offset) Error!JAIR.Ptr {
     const fieldName = self.jir.data[value + 2];
     const wantAddress = self.getFlag(.LValue);
 
-    var recvType = objType;
-    var derefReceiver = false;
-    switch (self.jir.types.get(objType)) {
-        .Pointer => |ptr| if (ptr.size != .Slice) {
-            recvType = ptr.child;
-            derefReceiver = true;
-        },
-        else => {},
-    }
-
-    const obj = blk: {
-        const prev = self.setFlag(.LValue, !derefReceiver);
-        defer _ = self.setFlag(.LValue, prev);
-        break :blk try self.createJAIR(self.jir.data[value + 1]);
+    const recvType = switch (self.jir.types.get(objType)) {
+        .Pointer => |ptr|
+            if (ptr.size != .Slice) ptr.child
+            else objType,
+        else => objType,
     };
+
+    const obj = try self.createJAIR(self.jir.data[value + 1]);
 
     const field: FieldLayout = switch (self.jir.types.get(recvType)) {
         .Array => blk: {
@@ -343,7 +336,7 @@ fn dot(self: *Builder, value: defines.Offset) Error!JAIR.Ptr {
         },
         .Pointer => |ptr| blk: {
             if (ptr.size != .Slice) {
-                common.log.err("Field access on non-slice pointer child", .{});
+                common.log.err("Field access on non-slice pointer ({s}) child ({s})", .{self.jir.strings[self.jir.typeNames.get(recvType).?], self.jir.strings[fieldName]});
                 return Error.ShouldBeImpossible;
             }
             const isLen = std.mem.eql(u8, self.jir.strings[fieldName], "len");

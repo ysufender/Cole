@@ -1,3 +1,19 @@
+## $open -- Panic Handlers -- #69 -- @ysufender --
+
+Builds are missing panic handlers, including the unreachable calls.
+
+### Reproduction --
+
+...
+
+### Expected --
+
+...
+
+### Received --
+
+...
+
 ## $open -- Safety Checks on Debug Builds -- #62 -- @ysufender --
 
 Lowering paths lack safety checks on debug builds.

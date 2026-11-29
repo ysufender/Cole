@@ -164,7 +164,7 @@ pub let HashMap = fn (K: type, V: type, Hasher: type, MLP: u32) -> type {
                 index = (index + 1) & (self.capacity - 1);
             }
 
-            return unreachable();
+            unreachable();
         };
 
         pub let rehash = fn (self: *mut Self, gpa: Allocator) -> AllocatorResult(void) {

@@ -146,7 +146,7 @@ pub fn parseCLI(allocator: std.mem.Allocator, _args: std.process.Args, io: std.I
                         }
                     };
 
-                    includeDirs.put(allocator, path, {}) catch return Error.AllocatorFailure;
+                    linkDirs.put(allocator, path, {}) catch return Error.AllocatorFailure;
                 }
                 else {
                     common.log.err("Expected a path after link directory flag.", .{});
