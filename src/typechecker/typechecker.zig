@@ -1994,6 +1994,7 @@ pub fn typecheckBuiltinCall(self: *Typechecker, extraPtr: defines.ExpressionPtr,
         BI("isComptime") => comptime Comptime.Folder.Builtin.Type("bool"),
         BI("field") => self.typecheckFieldBuiltin(extraPtr,  expr),
         BI("c_array") => comptime Comptime.Folder.Builtin.Type("type"),
+        BI("newType") => comptime Comptime.Folder.Builtin.Type("type"),
         else => {
             self.report("Builtin '{s}' is not usable in this context.", .{Resolver.builtins[declPtr]});
             return Error.ComptimeNotPossible;
@@ -4388,9 +4389,6 @@ pub fn tryGetDefinitionIndex(self: *Typechecker, from: TypeID, memberNamePtr: de
     };
 
     for (decls, 0..) |decl, index| {
-        // @TODO This should've worked, but it does not for some reason.
-        // if (decl.name == try self.builder.internString(member)) {
-        // @TODO This should've worked, but it does not for some reason.
         if (std.mem.eql(u8, self.builder.getInternedString(decl.name), member)) {
             return @intCast(index);
         }

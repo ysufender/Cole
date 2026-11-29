@@ -1,26 +1,6 @@
-/*
-    this file is a part of the Cole standard library,
-    and is licensed under mit license.
-
-    any user code that imports this module agrees that it
-    will satisfy the specifications stated further.
-
-    disclaimer:
-        the traits and conventions mentioned in this document
-        are to be obeyed, otherwise neither Cole stdlib nor the
-        compiler can guarantee a well defined program.
-
-    name:
-        std::io::file
-    public symbols:
-    description:
-        File operation utilities.
-*/
-
 import std::io::file::ifile as ifile;
 import std::io::file::ofile as ofile;
 import std::io::stream as Stream;
 
 pub let Input = ifile::IFile;
-
 pub let Output = ofile::OFile;

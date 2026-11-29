@@ -1301,7 +1301,7 @@ pub const builtins = [_][]const u8 {
     "alignOf", "compileBreak", "typeInfo",
     "src", "buildInfo", "inComptime",
     "getMetadata", "this", "isComptime",
-    "field", "c_array"
+    "field", "c_array", "newType",
 };
 
 pub fn BuiltinIndex(comptime builtin: []const u8) u32 {

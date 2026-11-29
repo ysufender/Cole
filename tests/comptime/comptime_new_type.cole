@@ -1,0 +1,28 @@
+import std::debug;
+import builtin;
+
+let TypeInfo = builtin::TypeInfo;
+let print = std::debug::print;
+
+let main = fn (args: [][]u8) -> i32 {
+    let NewTypeInfoFields = [2]builtin::FieldInfo(
+        (true, "age", u8, false),
+        (false, "name", []u8, false),
+    );
+
+    let NewTypeInfo = TypeInfo(
+        @Struct,
+        false,
+        "NewType",
+        NewTypeInfoFields[0..2],
+        NewTypeInfoFields[0..0],
+        false,
+    );
+
+    let NewType = newType(NewTypeInfo);
+    let a = NewType(12, "John");
+
+    print("%", (NewType))((a));
+
+    return 0;
+};

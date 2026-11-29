@@ -1323,6 +1323,7 @@ fn evalBuiltinCall(self: *Folder, extraPtr: defines.OpaquePtr, declPtr: defines.
         BI("isComptime") => self.evalIsComptime(extraPtr),
         BI("field") => self.evalField(extraPtr, expr),
         BI("c_array") => self.evalCArrayType(extraPtr),
+        BI("newType") => self.evalNewType(extraPtr),
         else => {
             self.report("Builtin '{s}' is not usable in this context.", .{Resolver.builtins[declPtr]});
             return Error.ComptimeNotPossible;
@@ -2656,7 +2657,7 @@ pub fn evalTypeInfo(self: *Folder, extraPtr: defines.OpaquePtr) Error!Comptime.V
                                 _ = try self.appendValue(fieldsSlice);
                                 _ = try self.appendValue(defsSlice);
                                 _ = try self.appendValue(.{ .Bool = str.isTuple });
-                                break :range .{ .start = start, .end = start + 7 };
+                                break :range .{ .start = start, .end = start + 5 };
                             },
                         },
                     },
@@ -2681,7 +2682,7 @@ pub fn evalTypeInfo(self: *Folder, extraPtr: defines.OpaquePtr) Error!Comptime.V
                                 });
                                 _ = try self.appendValue(fieldsSlice);
                                 _ = try self.appendValue(defsSlice);
-                                break :range .{ .start = start, .end = start + 8 };
+                                break :range .{ .start = start, .end = start + 6 };
                             },
                         },
                     },
@@ -2714,6 +2715,319 @@ fn buildFieldInfoValue(self: *Folder, field: types.FieldInfo) Error!Comptime.Val
             },
         },
     };
+}
+
+pub fn evalNewType(self: *Folder, extraPtr: defines.OpaquePtr) Error!Comptime.Value.Ptr {
+    const ast = self.typechecker.context.getAST(self.typechecker.currentFile);
+
+    const expressionList = ast.expressions.items(.value)[ast.extra[extraPtr + 1]];
+    const args = defines.Range{
+        .start = ast.extra[expressionList],
+        .end = ast.extra[expressionList + 1],
+    };
+
+    if (args.len() != 1) {
+        self.report("'newType' expects a single expression argument, received {d}.", .{args.len()});
+        return Error.ArgumentCountMismatch;
+    }
+
+    const infoTypeID = self.typechecker.findType("builtin::TypeInfo")
+        orelse return common.debug.ShouldBeImpossible(undefined, @src());
+
+    const info = switch (self.getValue(try self.eval(ast.extra[args.at(0)], infoTypeID))) {
+        .Union => |uni| uni,
+        .Undefined => {
+            self.report("'newType' received an undefined 'TypeInfo'.", .{});
+            return Error.UseOfUndefinedValue;
+        },
+        else => {
+            self.report("'newType' expects a 'builtin::TypeInfo' value.", .{});
+            return Error.TypeMismatch;
+        },
+    };
+
+    const tagName = for (
+        self.typechecker.typeTable.get(self.typechecker.typeTable.get(infoTypeID).Union.tag).Enum.fields
+    ) |field| {
+        if (field.value == info.Tag) break field.name;
+    } else return common.debug.ShouldBeImpossible(undefined, @src());
+
+    const tag = std.meta.stringToEnum(std.meta.Tag(TypeInfo), tagName)
+        orelse return common.debug.ShouldBeImpossible(undefined, @src());
+
+    const newType: TypeInfo = switch (tag) {
+        inline .ComptimeInt, .ComptimeFloat, .EnumLiteral, .Noreturn, .Type => |t|
+            @unionInit(TypeInfo, @tagName(t), {}),
+
+        inline .Bool, .Float, .Void, .CInt, .CUInt, .CChar, .CUChar, .CDouble,
+        .CLong, .CULong, .CShort, .CUShort, .CSize, .Any => |t|
+            @unionInit(TypeInfo, @tagName(t), try self.newTypeBool(self.getValue(info.Value))),
+
+        .Pointer => ptr: {
+            const val = self.getValue(info.Value);
+            const size = switch (try self.newTypeField(val, 2)) {
+                .Enum => |e| std.enums.fromInt(@FieldType(types.Pointer, "size"), e.Value) orelse {
+                    self.report("Invalid pointer size tag '{d}'.", .{e.Value});
+                    return Error.InvalidEnumeration;
+                },
+                else => return common.debug.ShouldBeImpossible(undefined, @src()),
+            };
+
+            break :ptr .{
+                .Pointer = .{
+                    .mutable = try self.newTypeBool(try self.newTypeField(val, 0)),
+                    .child = try self.newTypeTypeID(try self.newTypeField(val, 1)),
+                    .size = size,
+                },
+            };
+        },
+
+        .Array => arr: {
+            const val = self.getValue(info.Value);
+            const len = try self.newTypeInt(try self.newTypeField(val, 2));
+
+            break :arr .{
+                .Array = .{
+                    .isCStyle = false,
+                    .mutable = try self.newTypeBool(try self.newTypeField(val, 0)),
+                    .child = try self.newTypeTypeID(try self.newTypeField(val, 1)),
+                    .len = std.math.cast(u32, len) orelse {
+                        self.report("Array length '{d}' is out of the supported range.", .{len});
+                        return Error.SizeViolation;
+                    },
+                },
+            };
+        },
+
+        .Integer => int: {
+            const val = self.getValue(info.Value);
+            const size = try self.newTypeInt(try self.newTypeField(val, 1));
+
+            break :int .{
+                .Integer = .{
+                    .mutable = try self.newTypeBool(try self.newTypeField(val, 0)),
+                    .size = std.math.cast(u8, size) orelse {
+                        self.report("Integer bit size '{d}' is out of the supported range.", .{size});
+                        return Error.IntegerOverflow;
+                    },
+                    .signed = try self.newTypeBool(try self.newTypeField(val, 2)),
+                },
+            };
+        },
+
+        .Function => func: {
+            const val = self.getValue(info.Value);
+
+            const argSlice = try self.newTypeSlice(try self.newTypeField(val, 3));
+            const argTypes = self.typechecker.arena.allocator().alloc(TypeID, argSlice.Size)
+                catch return Error.AllocatorFailure;
+            for (argTypes, 0..) |*arg, idx| {
+                arg.* = try self.newTypeTypeID(self.getValue(argSlice.at(@intCast(idx))));
+            }
+
+            break :func .{
+                .Function = .{
+                    .mutable = try self.newTypeBool(try self.newTypeField(val, 0)),
+                    .isComptime = try self.newTypeBool(try self.newTypeField(val, 1)),
+                    .variadic = try self.newTypeBool(try self.newTypeField(val, 2)),
+                    .argTypes = argTypes,
+                    .returnType = try self.newTypeTypeID(try self.newTypeField(val, 4)),
+                },
+            };
+        },
+
+        .Enum => enm: {
+            const val = self.getValue(info.Value);
+
+            const definitions = try self.newTypeFieldInfos(try self.newTypeField(val, 3));
+            if (definitions.len != 0) return self.newTypeDefinitionsUnsupported();
+
+            break :enm .{
+                .Enum = .{
+                    .mutable = try self.newTypeBool(try self.newTypeField(val, 0)),
+                    .name = try self.newTypeName(try self.newTypeField(val, 1), .Enum),
+                    .fields = try self.newTypeEnumFields(try self.newTypeField(val, 2)),
+                    .definitions = definitions,
+                    .scope = 0,
+                    .expr = 0,
+                    .source = self.typechecker.currentFile,
+                },
+            };
+        },
+
+        .Struct => str: {
+            const val = self.getValue(info.Value);
+
+            const definitions = try self.newTypeFieldInfos(try self.newTypeField(val, 3));
+            if (definitions.len != 0) return self.newTypeDefinitionsUnsupported();
+
+            break :str .{
+                .Struct = .{
+                    .mutable = try self.newTypeBool(try self.newTypeField(val, 0)),
+                    .name = try self.newTypeName(try self.newTypeField(val, 1), .Struct),
+                    .fields = try self.newTypeFieldInfos(try self.newTypeField(val, 2)),
+                    .definitions = definitions,
+                    .isTuple = try self.newTypeBool(try self.newTypeField(val, 4)),
+                    .scope = 0,
+                    .expr = 0,
+                    .source = self.typechecker.currentFile,
+                },
+            };
+        },
+
+        .Union => uni: {
+            const val = self.getValue(info.Value);
+
+            const definitions = try self.newTypeFieldInfos(try self.newTypeField(val, 5));
+            if (definitions.len != 0) return self.newTypeDefinitionsUnsupported();
+
+            const isTagged = try self.newTypeBool(try self.newTypeField(val, 0));
+            const tagType = try self.newTypeTypeID(try self.newTypeField(val, 1));
+            if (self.typechecker.typeTable.get(tagType) != .Enum) {
+                self.report("The 'tag' of a union must be an enumeration type.", .{});
+                return Error.TypeMismatch;
+            }
+
+            const fields = try self.newTypeFieldInfos(try self.newTypeField(val, 4));
+            const userFields = fields.len - @intFromBool(isTagged and fields.len != 0);
+            if (userFields <= 1) {
+                self.report("Pointless definition of union type with {d} field{s}.", .{
+                    userFields,
+                    if (userFields == 1) "" else "s",
+                });
+                return Error.PointlessUnionDefinition;
+            }
+
+            break :uni .{
+                .Union = .{
+                    .isTagged = isTagged,
+                    .tag = tagType,
+                    .mutable = try self.newTypeBool(try self.newTypeField(val, 2)),
+                    .name = try self.newTypeName(try self.newTypeField(val, 3), .Union),
+                    .fields = fields,
+                    .definitions = definitions,
+                    .scope = 0,
+                    .expr = 0,
+                    .source = self.typechecker.currentFile,
+                },
+            };
+        },
+    };
+
+    return self.appendValue(.{
+        .Type = try self.typechecker.registerType(newType),
+    });
+}
+
+fn newTypeDefinitionsUnsupported(self: *Folder) Error {
+    self.report("'newType' does not support types with definitions.", .{});
+    return Error.NotImplemented;
+}
+
+fn newTypeField(self: *Folder, value: Comptime.Value, idx: u32) Error!Comptime.Value {
+    const field = switch (value) {
+        .Struct => |str| self.getValue(str.Fields.at(idx)),
+        else => return common.debug.ShouldBeImpossible(undefined, @src()),
+    };
+
+    if (field == .Undefined) {
+        self.report("Use of an undefined value in 'TypeInfo' passed to 'newType'.", .{});
+        return Error.UseOfUndefinedValue;
+    }
+
+    return field;
+}
+
+fn newTypeBool(self: *Folder, value: Comptime.Value) Error!bool {
+    return switch (value) {
+        .Bool => |b| b,
+        .Undefined => {
+            self.report("Use of an undefined value in 'TypeInfo' passed to 'newType'.", .{});
+            return Error.UseOfUndefinedValue;
+        },
+        else => return common.debug.ShouldBeImpossible(undefined, @src()),
+    };
+}
+
+fn newTypeInt(self: *Folder, value: Comptime.Value) Error!i64 {
+    _ = self;
+    return switch (value) {
+        .Int => |i| i,
+        else => return common.debug.ShouldBeImpossible(undefined, @src()),
+    };
+}
+
+fn newTypeTypeID(self: *Folder, value: Comptime.Value) Error!TypeID {
+    _ = self;
+    return switch (value) {
+        .Type => |t| t,
+        else => return common.debug.ShouldBeImpossible(undefined, @src()),
+    };
+}
+
+fn newTypeString(self: *Folder, value: Comptime.Value) Error![]const u8 {
+    _ = self;
+    return switch (value) {
+        .String => |s| s.str,
+        else => return common.debug.ShouldBeImpossible(undefined, @src()),
+    };
+}
+
+fn newTypeSlice(self: *Folder, value: Comptime.Value) Error!@FieldType(Comptime.Value, "Slice") {
+    _ = self;
+    return switch (value) {
+        .Slice => |s| s,
+        else => return common.debug.ShouldBeImpossible(undefined, @src()),
+    };
+}
+
+fn newTypeName(self: *Folder, value: Comptime.Value, comptime mode: @TypeOf(.EnumLiteral)) Error!defines.StringPtr {
+    const name = try self.newTypeString(value);
+    if (name.len == 0) return self.generateRandomName(mode);
+    return self.typechecker.builder.internString(name);
+}
+
+fn newTypeFieldInfos(self: *Folder, value: Comptime.Value) Error![]const types.FieldInfo {
+    const slice = try self.newTypeSlice(value);
+    const out = self.typechecker.arena.allocator().alloc(types.FieldInfo, slice.Size)
+        catch return Error.AllocatorFailure;
+
+    for (out, 0..) |*field, idx| {
+        const item = self.getValue(slice.at(@intCast(idx)));
+        const valueType = try self.newTypeTypeID(try self.newTypeField(item, 2));
+
+        field.* = .{
+            .public = try self.newTypeBool(try self.newTypeField(item, 0)),
+            .name = try self.typechecker.builder.internString(
+                try self.newTypeString(try self.newTypeField(item, 1))
+            ),
+            .valueType = valueType,
+            .isComptime = self.typechecker.typeTable.get(valueType).isComptime(&self.typechecker.typeTable.slice()),
+        };
+    }
+
+    return out;
+}
+
+fn newTypeEnumFields(self: *Folder, value: Comptime.Value) Error![]const types.EnumField {
+    const slice = try self.newTypeSlice(value);
+    const out = self.typechecker.arena.allocator().alloc(types.EnumField, slice.Size)
+        catch return Error.AllocatorFailure;
+
+    for (out, 0..) |*field, idx| {
+        const item = self.getValue(slice.at(@intCast(idx)));
+        const raw = try self.newTypeInt(try self.newTypeField(item, 1));
+
+        field.* = .{
+            .name = try self.newTypeString(try self.newTypeField(item, 0)),
+            .value = std.math.cast(u32, raw) orelse {
+                self.report("Enumeration value '{d}' is out of the supported range.", .{raw});
+                return Error.IntegerOverflow;
+            },
+        };
+    }
+
+    return out;
 }
 
 pub fn evalTypeOf(self: *Folder, extraPtr: defines.OpaquePtr) Error!Comptime.Value.Ptr {

@@ -175,6 +175,7 @@ return {
         "comptime_buildinfo",
         "comptime_src_info",
         "comptime_nocomptime_mark",
+        "comptime_new_type",
         "inline_for_range",
         "inline_for_array",
         "inline_for_nested",
