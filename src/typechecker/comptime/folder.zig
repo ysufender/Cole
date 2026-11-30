@@ -1189,6 +1189,7 @@ pub fn evalDecl(self: *Folder, declPtr: defines.DeclPtr, maybeExpected: ?TypeID)
                     _ = self.setFlag(.Volatile, true);
                     break :blk live;
                 }
+                if (self.typechecker.mutable(expected)) return Error.ComptimeNotPossible;
             }
 
             const guardedEntry = if (expected == (comptime Builtin.Type("type"))) self.typechecker.declCache.getPtr(declPtr) else null;
@@ -2982,9 +2983,11 @@ fn newTypeSlice(self: *Folder, value: Comptime.Value) Error!@FieldType(Comptime.
 }
 
 fn newTypeName(self: *Folder, value: Comptime.Value, comptime mode: @TypeOf(.EnumLiteral)) Error!defines.StringPtr {
-    const name = try self.newTypeString(value);
-    if (name.len == 0) return self.generateRandomName(mode);
-    return self.typechecker.builder.internString(name);
+    // const name = try self.newTypeString(value);
+    // if (name.len == 0) return self.generateRandomName(mode);
+    // return self.typechecker.builder.internString(name);
+    _ = value;
+    return self.generateRandomName(mode);
 }
 
 fn newTypeFieldInfos(self: *Folder, value: Comptime.Value) Error![]const types.FieldInfo {
@@ -3588,7 +3591,8 @@ fn expectDefined(self: *Folder, exprPtr: defines.ExpressionPtr, maybeExpected: ?
 
 pub fn constructUndefined(self: *Folder, valueType: TypeID) Error!Comptime.Value.Ptr {
     return res: switch (self.typechecker.typeTable.get(valueType)) {
-        .Void, .Type, .Any, .Noreturn, .EnumLiteral => {
+        .Type => self.appendValue(.{ .Undefined = valueType }),
+        .Void, .Any, .Noreturn, .EnumLiteral => {
             self.report("Given type '{s}' can't be undefined.", .{
                 try self.typechecker.typeName(self.arena.allocator(), valueType)
             });

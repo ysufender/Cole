@@ -958,7 +958,7 @@ fn inlineForLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser
             const prevl = self.typechecker.setFlag(.InLoop, true);
             defer _ = self.typechecker.setFlag(.InLoop, prevl);
 
-            try self.typechecker.typecheckStatement(bodyPtr, comptime Comptime.Folder.Builtin.Type("any"));
+            try self.typechecker.typecheckStatement(bodyPtr, self.lastReturnType);
         }
 
         self.lastLoop = base;
@@ -1733,14 +1733,22 @@ fn builtinCall(
         BI("compileLog"), BI("compileError") => self.typechecker.builder.label(
             try self.typechecker.folder.generateRandomName(.BuiltinCall),
         ),
-        BI("field") => self.typechecker.builder.dot(
-            try self.expression(ast.extra[args.at(0)], try self.typechecker.typecheckExpression(ast.extra[args.at(0)], null)),
-            try self.typechecker.builder.internString(self.typechecker.folder.getValue(
-                try self.typechecker.folder.eval(ast.extra[args.at(1)], null),
-            ).String.str),
-            try self.typechecker.typecheckExpression(ast.extra[args.at(0)], null),
-        ),
-        else => common.debug.NotImplemented(self.typechecker.context.log, @src()),
+        BI("field") => fld: {
+            const objExpr = ast.extra[args.at(0)];
+            const objType = try self.typechecker.typecheckExpression(objExpr, null);
+            const name = name: {
+                const prevBan = self.typechecker.folder.setFlag(.ComptimeBanned, false);
+                defer _ = self.typechecker.folder.setFlag(.ComptimeBanned, prevBan);
+                break :name self.typechecker.folder.getValue(
+                    try self.typechecker.folder.eval(ast.extra[args.at(1)], null),
+                ).String.str;
+            };
+            break :fld try self.typechecker.builder.dot(
+                try self.expression(objExpr, objType),
+                try self.typechecker.builder.internString(name),
+                objType,
+            );
+        },        else => common.debug.NotImplemented(self.typechecker.context.log, @src()),
     };
 }
 
@@ -2183,7 +2191,16 @@ fn conditionalExpr(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) 
     const thenPtr = ast.extra[extraPtr + 1];
     const otherPtr = ast.extra[extraPtr + 2];
 
-    const cnd = try self.expression(cndPtr, Comptime.Folder.Builtin.Type("bool"));
+    if (self.typechecker.folder.attemptEval(cndPtr, comptime Comptime.Folder.Builtin.Type("bool"))) |valPtr| {
+        if (self.typechecker.folder.getValue(valPtr).Bool) {
+            return self.expression(thenPtr, ofType);
+        }
+        else {
+            return self.expression(otherPtr, ofType);
+        }
+    }
+
+    const cnd = try self.expression(cndPtr, comptime Comptime.Folder.Builtin.Type("bool"));
     const then = try self.expression(thenPtr, ofType);
     const otherwise = try self.expression(otherPtr, ofType);
 

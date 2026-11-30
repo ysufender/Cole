@@ -128,8 +128,8 @@ pub let MemoryStream = struct {
         for 0..buffer.len, |i| {
             switch read(ctx) {
                 @Ok -> |c| buffer[i] = c;
-                @Err -> return @Err;
-                @EOS -> return @EOS;
+                @Err -> return (@Err, ());
+                @EOS -> return (@EOS, ());
             }
         }
 
@@ -144,7 +144,7 @@ pub let MemoryStream = struct {
                 Memory::copy(u8)(mem, self.buffer);
                 return (@Ok, mem);
             }
-            @Err -> return @Err;
+            @Err -> return (@Err, ());
         }
 
         unreachable();

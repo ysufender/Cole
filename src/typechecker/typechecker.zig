@@ -20,7 +20,7 @@ const Context = common.CompilerContext;
 const Arena = std.heap.ArenaAllocator;
 const Allocator = std.mem.Allocator;
 const Callstack = collections.StaticRingStack(defines.DeclPtr, defines.callstackLimit);
-const FlagMap = std.bit_set.IntegerBitSet(8);
+const FlagMap = std.bit_set.IntegerBitSet(9);
 
 const BuiltinIndex = Resolver.BuiltinIndex;
 const deepCopy = collections.deepCopy;
@@ -63,6 +63,7 @@ pub const Flags = enum(u8) {
     InLoop = 5,
     InDefer = 6,
     MemberCall = 7,
+    FieldAccess = 8,
 
     pub fn flag(flagToGet: Flags) u8 {
         return @intFromEnum(flagToGet);
@@ -1038,14 +1039,13 @@ fn typecheckIfStatement(self: *Typechecker, extraPtr: defines.OpaquePtr, expecte
         }
         else {
             _ = self.setFlag(.CoveredAllPaths, false);
-            const coveredIf = self.getFlag(.CoveredAllPaths);
             const coveredElse =
                 if (maybeOtherwise) |otherwise| blk: {
                     try self.typecheckStatement(otherwise, expected);
                     break :blk self.getFlag(.CoveredAllPaths);
                 }
                 else false;
-            _ = self.setFlag(.CoveredAllPaths, coveredIf and coveredElse);
+            _ = self.setFlag(.CoveredAllPaths, coveredElse);
         }
 
         return;
@@ -1194,7 +1194,7 @@ pub fn typecheckExpression(self: *Typechecker, expressionPtr: defines.Expression
 
     const expr = ast.expressions.get(expressionPtr);
 
-    const typeID =
+    var typeID =
         if (self.hasMetadata(expressionPtr, "@comptime"))
             try self.typecheckValue(try self.folder.eval(expressionPtr, maybeExpected), maybeExpected)
         // @Note all literals, types and functions should be handled here.
@@ -1242,8 +1242,13 @@ pub fn typecheckExpression(self: *Typechecker, expressionPtr: defines.Expression
 
     _ = self.setFlag(.ConcreteValue, switch (expr.type) {
         .Identifier, .Indexing, .Scoping, .Dot => true,
-        else => false,
+        else => self.getFlag(.FieldAccess),
     });
+
+    const expected = determineExpected(maybeExpected);
+    if (self.suitable(expected orelse typeID, typeID)) {
+        typeID = try self.coerce(expected orelse typeID, typeID);
+    }
 
     if (self.folder.currentInstantiation == null and !self.folder.getFlag(.InComptimeCall)) {
         self.exprCache.put(self.arena.allocator(), toKey(key), .{typeID, self.flags})
@@ -1311,6 +1316,15 @@ pub fn typecheckIfExpression(self: *Typechecker, extraPtr: defines.OpaquePtr, ma
     if (!self.suitable(comptime Comptime.Folder.Builtin.Type("bool"), condition)) {
         self.report("Expected a boolean for condition.", .{});
         return Error.TypeMismatch;
+    }
+
+    if (self.folder.attemptEval(conditional.condition, comptime Comptime.Folder.Builtin.Type("bool"))) |valPtr| {
+        if (self.folder.getValue(valPtr).Bool) {
+            return self.typecheckExpression(conditional.then, maybeExpected);
+        }
+        else {
+            return self.typecheckExpression(conditional.otherwise, maybeExpected);
+        }
     }
 
     const thenBranch = try self.typecheckExpression(conditional.then, maybeExpected);
@@ -2018,14 +2032,21 @@ pub fn typecheckFieldBuiltin(self: *Typechecker, extraPtr: defines.OpaquePtr, ex
     }
 
     const from = try self.typecheckExpression(ast.extra[args.at(0)], null);
-    const field = switch (self.folder.getValue(try self.folder.eval(ast.extra[args.at(1)], comptime Comptime.Folder.Builtin.Type("[]u8")))) {
-        .String => |str| str.str,
-        else => {
-            self.report("Expected a compile-time string.", .{});
-            return Error.TypeMismatch;
-        },
+    const field = field: {
+        const prev = self.folder.setFlag(.ComptimeBanned, false);
+        defer _ = self.folder.setFlag(.ComptimeBanned, prev);
+
+        break :field switch (self.folder.getValue(try self.folder.eval(ast.extra[args.at(1)], comptime Comptime.Folder.Builtin.Type("[]u8")))) {
+            .String => |str| str.str,
+            else => {
+                self.report("Expected a compile-time string.", .{});
+                return Error.TypeMismatch;
+            },
+        };
     };
 
+    defer _ = self.setFlag(.FieldAccess, true);
+    defer _ = self.setFlag(.ConcreteValue, true);
     return self.typecheckFieldAccess(from, field, null, exprPtr);
 }
 

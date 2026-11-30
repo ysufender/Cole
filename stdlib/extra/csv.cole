@@ -1,0 +1,288 @@
+import std::memory::allocator;
+
+import std::io::stream as Stream;
+import std::io::memorystream;
+import std::fmt as Fmt;
+import std::meta::parse as Parse;
+import std::ascii;
+import std;
+
+import builtin;
+
+let Allocator = std::memory::allocator::Allocator;
+let Res = std::memory::allocator::Result;
+let Opt = std::Option;
+let MemStream = std::io::memorystream::MemoryStream;
+
+pub let CSV = fn (T: type) -> type {
+    let info = switch typeInfo(T) {
+        @Struct -> |str| str,
+        else -> compileError("Only structs are supported."),
+    };
+
+    let fields: [info.fields.len]mut builtin::FieldInfo = undefined;
+    for 0..fields.len, |idx| {
+        let fieldType = info.fields[idx].valueType;
+        fields[idx] = (true, info.fields[idx].name, mut []mut fieldType, false);
+    }
+
+    let Inner = newType((
+        @Struct,
+        false,
+        "discard",
+        fields[0..fields.len],
+        fields[0..0],
+        false,
+    ));
+
+    return struct {
+        let Self = this();
+        let Overhead = 32;
+
+        inner: Inner,
+        allocator: Allocator,
+        len: mut u32,
+        capacity: mut u32,
+
+        pub let init = fn (allocator: Allocator) -> Self {
+            let self: mut Self = (undefined, allocator, 0, 0);
+            return self;
+        };
+
+        pub let deinit = fn (self: *mut Self) -> void {
+            if self.capacity != 0 {
+                for #(@inline) info.fields, |fld| {
+                    if Parse::owns(fld.valueType) {
+                        for 0..self.len, |row| {
+                            Parse::free(fld.valueType)(self.allocator, field(self.inner, fld.name)[row]);
+                        }
+                    }
+
+                    self.allocator.dealloc(fld.valueType)(field(self.inner, fld.name)[0..self.capacity]);
+                }
+
+            }
+
+            self.len = 0;
+            self.capacity = 0;
+        };
+
+        let expectComma = fn (in: Stream::Input) -> bool {
+            while true {
+                switch in.read() {
+                    @Ok -> |c| {
+                        if c == ',' { return true; }
+                        if !std::ascii::isWhitespace(c) { return false; }
+                    }
+                    else -> return false;
+                }
+            }
+
+            unreachable();
+        };
+
+        let atEnd = fn (in: Stream::Input) -> bool {
+            while true {
+                switch in.read() {
+                    @Ok -> |c| {
+                        if !std::ascii::isWhitespace(c) { return false; }
+                    }
+                    else -> return true;
+                }
+            }
+
+            unreachable();
+        };
+
+        let matchHeader = fn (line: []u8) -> bool {
+            let pos: mut u32 = 0;
+
+            for #(@inline) 0..info.fields.len, |i| {
+                let fld = info.fields[i];
+
+                if i > 0 {
+                    if pos >= line.len or line[pos] != ',' { return false; }
+                    pos = pos + 1;
+                }
+
+                for fld.name, |ch| {
+                    if pos >= line.len or line[pos] != ch { return false; }
+                    pos = pos + 1;
+                }
+            }
+
+            return pos == line.len;
+        };
+
+        let parseRow = fn (gpa: Allocator, line: []mut u8) -> Opt(T) {
+            let ms: mut MemStream = MemStream::init(line);
+            let in = ms.&.istream();
+            let entry: mut T = undefined;
+
+            for #(@inline) 0..info.fields.len, |i| {
+                let fld = info.fields[i];
+
+                if i > 0 and !expectComma(in) {
+                    Parse::freeFirst(T, i)(gpa, entry);
+                    return (@None, ());
+                }
+
+                let v = Parse::parse(fld.valueType)(gpa, in);
+                if v.tag == @None {
+                    Parse::freeFirst(T, i)(gpa, entry);
+                    return (@None, ());
+                }
+                field(entry, fld.name) = v.Some;
+            }
+
+            if !atEnd(in) {
+                Parse::free(T)(gpa, entry);
+                return (@None, ());
+            }
+            return (@Some, entry);
+        };
+
+        pub let fromStream = fn (allocator: Allocator, stream: Stream::Input) -> Opt(Self) {
+            let csv: mut Self = init(allocator);
+            let header: mut bool = true;
+
+            while true {
+                switch stream.readline(allocator) {
+                    @EOS -> break;
+                    @Err -> {
+                        deinit(csv.&);
+                        return (@None, ());
+                    }
+                    @Ok -> |raw| {
+                        let ok: mut bool = true;
+                        let len = if (raw.len > 0 and raw[raw.len - 1] == '\r') raw.len - 1 else raw.len;
+                        let text = raw[0..len];
+
+                        if text.len > 0 {
+                            if header {
+                                ok = matchHeader(text);
+                                header = false;
+                            }
+                            else {
+                                switch parseRow(allocator, text) {
+                                    @Some -> |entry| {
+                                        switch append(csv.&, entry) {
+                                            @Ok -> { }
+                                            @Err -> {
+                                                Parse::free(T)(allocator, entry);
+                                                ok = false;
+                                            }
+                                        }
+                                    }
+                                    @None -> ok = false;
+                                }
+                            }
+                        }
+
+                        if raw.len > 0 {
+                            allocator.dealloc(u8)(raw);
+                        }
+
+                        if !ok {
+                            deinit(csv.&);
+                            return (@None, ());
+                        }
+                    }
+                }
+            }
+
+            if header {
+                deinit(csv.&);
+                return (@None, ());
+            }
+
+            return (@Some, csv);
+        };
+
+        pub let toStream = fn (self: *Self, out: Stream::Output) -> bool {
+            for #(@inline) 0..info.fields.len, |i| {
+                let fld = info.fields[i];
+
+                if i > 0 and Stream::Output::write(out, ',') != @Ok { return false; }
+                if Stream::Output::writebuffer(out, fld.name) != @Ok { return false; }
+            }
+            if Stream::Output::write(out, '\n') != @Ok { return false; }
+
+            for 0..self.len, |row| {
+                for #(@inline) 0..info.fields.len, |i| {
+                    let fld = info.fields[i];
+
+                    if i > 0 and Stream::Output::write(out, ',') != @Ok { return false; }
+                    Fmt::formatLiteral(fld.valueType)(field(self.inner, fld.name)[row], out);
+                }
+                if Stream::Output::write(out, '\n') != @Ok { return false; }
+            }
+
+            return true;
+        };
+
+        let grow = fn (self: *mut Self) -> Res(void) {
+            let newCap = if (self.capacity == 0) Overhead else self.capacity * 2;
+
+            for #(@inline) info.fields, |fld| {
+                if self.capacity == 0 {
+                    switch self.allocator.alloc(fld.valueType)(newCap) {
+                        @Ok -> |mem| field(self.inner, fld.name) = mem[0..newCap];
+                        @Err -> |err| return (@Err, err);
+                    }
+                }
+                else {
+                    switch self.allocator.realloc(fld.valueType)(field(self.inner, fld.name)[0..self.capacity], newCap) {
+                        @Ok -> |mem| field(self.inner, fld.name) = mem[0..newCap];
+                        @Err -> |err| return (@Err, err);
+                    }
+                }
+            }
+
+            self.capacity = newCap;
+            return (@Ok, ());
+        };
+
+        pub let append = fn (self: *mut Self, entry: T) -> Res(void) {
+            if self.len == self.capacity {
+                switch grow(self) {
+                    @Ok -> { }
+                    @Err -> |err| return (@Err, err);
+                }
+            }
+
+            for #(@inline) info.fields, |fld| {
+                field(self.inner, fld.name)[self.len] = field(entry, fld.name);
+            }
+
+            self.len = self.len + 1;
+            return (@Ok, ());
+        };
+
+        pub let get = fn (self: *Self, index: u32) -> Opt(T) {
+            if index >= self.len {
+                return (@None, ());
+            }
+
+            let entry: mut T = undefined;
+            for #(@inline) info.fields, |fld| {
+                field(entry, fld.name) = field(self.inner, fld.name)[index];
+            }
+
+            return (@Some, entry);
+        };
+
+        pub let set = fn (self: *mut Self, index: u32, entry: T) -> bool {
+            if index >= self.len {
+                return false;
+            }
+
+            for #(@inline) info.fields, |fld| {
+                Parse::free(fld.valueType)(self.allocator, field(self.inner, fld.name)[index]);
+                field(self.inner, fld.name)[index] = field(entry, fld.name);
+            }
+
+            return true;
+        };
+    };
+};

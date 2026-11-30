@@ -1,0 +1,654 @@
+import std::memory::allocator;
+
+import std::io::stream as Stream;
+import std::numeric;
+import std::ascii;
+import std;
+
+import builtin;
+
+let Allocator = std::memory::allocator::Allocator;
+let Opt = std::Option;
+
+let Parser = fn (T: type) -> type { return *fn (Allocator, Stream::Input) -> Opt(T); };
+
+pub let parse = fn (T: type) -> Parser(T) {
+    return switch typeInfo(T) {
+        @Any -> compileError("Unsupported type."),
+        @Type -> compileError("Unsupported type."),
+        @Function -> compileError("Unsupported type."),
+        @EnumLiteral -> compileError("Unsupported type."),
+        @Noreturn -> compileError("Unsupported type."),
+        @ComptimeInt -> compileError("Unsupported type."),
+        @ComptimeFloat -> compileError("Unsupported type."),
+        @Void -> compileError("Unsupported type."),
+        @Pointer -> parsePtr(T),
+        @Struct -> parseStruct(T),
+        @Union -> parseUnion(T),
+        @Enum -> parseEnum(T),
+        @Array -> parseArray(T),
+        @Bool -> parseBool(T),
+        @Float -> parseFloat(T),
+        @CDouble -> parseFloat(T),
+        @Integer -> parseInt(T),
+        @CInt -> parseInt(T),
+        @CUInt -> parseInt(T),
+        @CChar -> parseInt(T),
+        @CUChar -> parseInt(T),
+        @CLong -> parseInt(T),
+        @CULong -> parseInt(T),
+        @CShort -> parseInt(T),
+        @CUShort -> parseInt(T),
+        @CSize -> parseInt(T),
+    };
+};
+
+pub let owns = #(@comptime) fn (T: type) -> bool {
+    return switch typeInfo(T) {
+        @Pointer -> |p| p.size == @Slice,
+        @Array -> |a| owns(a.child),
+        @Struct -> |s| ownsFields(s.fields),
+        @Union -> |u| ownsFields(u.fields),
+        else -> false,
+    };
+};
+
+let ownsFields = #(@comptime) fn (fields: []builtin::FieldInfo) -> bool {
+    for fields, |fld| {
+        if owns(fld.valueType) { return true; }
+    }
+    return false;
+};
+
+let freeNothing = fn (T: type) -> *fn (Allocator, T) -> void {
+    return fn (gpa: Allocator, v: T) -> void { };
+};
+
+pub let free = fn (T: type) -> *fn (Allocator, T) -> void {
+    if owns(T) {
+        return freeOwned(T);
+    }
+    else {
+        return freeNothing(T);
+    }
+};
+
+let freeOwned = fn (T: type) -> *fn (Allocator, T) -> void {
+    return switch typeInfo(T) {
+        @Pointer -> freeSlice(T),
+        @Array -> freeArray(T),
+        @Struct -> freeFirst(T, typeInfo(T).Struct.fields.len),
+        @Union -> freeUnion(T),
+        else -> freeNothing(T),
+    };
+};
+
+pub let freeFirst = fn (T: type, count: u32) -> *fn (Allocator, T) -> void {
+    let structInfo = typeInfo(T).Struct;
+
+    return fn (gpa: Allocator, s: T) -> void {
+        for #(@inline) 0..count, |i| {
+            let fld = structInfo.fields[i];
+
+            if owns(fld.valueType) {
+                free(fld.valueType)(gpa, field(s, fld.name));
+            }
+        }
+    };
+};
+
+let freeSlice = fn (T: type) -> *fn (Allocator, T) -> void {
+    let ptrInfo = typeInfo(T).Pointer;
+    let Child = ptrInfo.child;
+    let freeElem = free(Child);
+
+    return fn (gpa: Allocator, s: T) -> void {
+        if owns(Child) {
+            for 0..s.len, |i| { freeElem(gpa, s[i]); }
+        }
+        gpa.dealloc(Child)(s);
+    };
+};
+
+let freeArray = fn (T: type) -> *fn (Allocator, T) -> void {
+    let arrayInfo = typeInfo(T).Array;
+    let freeElem = free(arrayInfo.child);
+
+    return fn (gpa: Allocator, a: T) -> void {
+        for 0..arrayInfo.len, |i| { freeElem(gpa, a[i]); }
+    };
+};
+
+let freeUnion = fn (T: type) -> *fn (Allocator, T) -> void {
+    let unionInfo = typeInfo(T).Union;
+
+    return fn (gpa: Allocator, u: T) -> void {
+        for #(@inline) 1..unionInfo.fields.len, |i| {
+            let fld = unionInfo.fields[i];
+
+            if owns(fld.valueType) {
+                if i - 1 == cast(u.tag) {
+                    free(fld.valueType)(gpa, field(u, fld.name));
+                }
+            }
+        }
+    };
+};
+
+let power = #(@comptime) fn (b: usize, p: mut usize) -> usize {
+    let res: mut usize = 1;
+    for 0..p, |discard| { res = res * b; }
+    return res;
+};
+
+let none = fn (T: type) -> Opt(T) { return (@None, ()); };
+
+let rewind = fn (in: Stream::Input, pos: i32) -> void {
+    _ = in.seek(cast(pos), @Start);
+};
+
+let peek = fn (in: Stream::Input) -> Opt(u8) {
+    let pos = in.tell();
+    let c = in.read();
+    if c.tag != @Ok { return none(u8); }
+    rewind(in, pos);
+    return (@Some, c.Ok);
+};
+
+let skipWs = fn (in: Stream::Input) -> void {
+    while true {
+        let c = peek(in);
+        if c.tag == @None or !std::ascii::isWhitespace(c.Some) { break; }
+        _ = in.read();
+    }
+};
+
+let accept = fn (in: Stream::Input, ch: u8) -> bool {
+    skipWs(in);
+    let c = peek(in);
+    if c.tag == @Some and c.Some == ch {
+        _ = in.read();
+        return true;
+    }
+    return false;
+};
+
+let acceptWord = fn (in: Stream::Input, word: []u8) -> bool {
+    skipWs(in);
+    let pos = in.tell();
+
+    for word, |expected| {
+        let c = peek(in);
+        if c.tag == @None or c.Some != expected {
+            rewind(in, pos);
+            return false;
+        }
+        _ = in.read();
+    }
+
+    let c = peek(in);
+    if c.tag == @Some and (std::ascii::isAlphaNumeric(c.Some) or c.Some == '_') {
+        rewind(in, pos);
+        return false;
+    }
+    return true;
+};
+
+let isDelimiter = fn (c: u8) -> bool {
+    return c == ',' or c == '}' or c == ']' or c == ')' or c == '\n' or c == '\r';
+};
+
+let growBuf = fn (U: type) -> *fn (Allocator, []mut U) -> Opt([]mut U) {
+    return fn (gpa: Allocator, buf: []mut U) -> Opt([]mut U) {
+        let ncap = buf.len * 2;
+
+        switch gpa.realloc(U)(buf, ncap) {
+            @Ok -> |mem| return (@Some, mem[0..ncap]);
+            @Err -> return (@None, ());
+        }
+
+        unreachable();
+    };
+};
+
+let finishBuf = fn (U: type) -> *fn (Allocator, []mut U, u32) -> Opt([]mut U) {
+    return fn (gpa: Allocator, buf: []mut U, n: u32) -> Opt([]mut U) {
+        let want: u32 = if (n == 0) 1 else n;
+        if buf.len == want { return (@Some, buf[0..n]); }
+
+        switch gpa.realloc(U)(buf, want) {
+            @Ok -> |mem| return (@Some, mem[0..n]);
+            @Err -> return (@None, ());
+        }
+
+        unreachable();
+    };
+};
+
+let parsePtr = fn (T: type) -> Parser(T) {
+    let ptrInfo = typeInfo(T).Pointer;
+
+    if ptrInfo.size != @Slice {
+        compileError("Only slices can be parsed.");
+    }
+
+    if ptrInfo.child == u8 or ptrInfo.child == mut u8 {
+        return parseBytes(T);
+    }
+    else {
+        return parseList(T);
+    }
+};
+
+let parseBytes = fn (T: type) -> Parser(T) {
+    let grow = growBuf(u8);
+    let finish = finishBuf(u8);
+
+    let release = fn (gpa: Allocator, buf: []mut u8) -> void {
+        gpa.dealloc(u8)(buf);
+    };
+
+    return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
+        skipWs(in);
+
+        let buf: mut []mut u8 = undefined;
+        switch gpa.alloc(u8)(16) {
+            @Ok -> |mem| buf = mem[0..16];
+            @Err -> return none(T);
+        }
+
+        let quoted: mut bool = false;
+        let lead = peek(in);
+        if lead.tag == @Some and lead.Some == '"' {
+            quoted = true;
+            _ = in.read();
+        }
+
+        let n: mut u32 = 0;
+        while true {
+            let c = peek(in);
+
+            if quoted {
+                if c.tag == @None {
+                    release(gpa, buf);
+                    return none(T);
+                }
+            }
+            else if c.tag == @None or isDelimiter(c.Some) {
+                break;
+            }
+
+            _ = in.read();
+            let ch: mut u8 = c.Some;
+
+            if quoted {
+                if ch == '"' { break; }
+
+                if ch == '\\' {
+                    let esc = in.read();
+                    if esc.tag != @Ok {
+                        release(gpa, buf);
+                        return none(T);
+                    }
+
+                    if esc.Ok == 'n' { ch = '\n'; }
+                    else if esc.Ok == 'r' { ch = '\r'; }
+                    else if esc.Ok == 't' { ch = '\t'; }
+                    else if esc.Ok == '"' or esc.Ok == '\\' { ch = esc.Ok; }
+                    else {
+                        release(gpa, buf);
+                        return none(T);
+                    }
+                }
+            }
+
+            if n == buf.len {
+                switch grow(gpa, buf) {
+                    @Some -> |mem| buf = mem;
+                    @None -> {
+                        release(gpa, buf);
+                        return none(T);
+                    }
+                }
+            }
+
+            buf[n] = ch;
+            n = n + 1;
+        }
+
+        if !quoted {
+            while n > 0 and std::ascii::isWhitespace(buf[n - 1]) { n = n - 1; }
+        }
+
+        switch finish(gpa, buf, n) {
+            @Some -> |s| return (@Some, s);
+            @None -> {
+                release(gpa, buf);
+                return none(T);
+            }
+        }
+
+        unreachable();
+    };
+};
+
+let parseList = fn (T: type) -> Parser(T) {
+    let ptrInfo = typeInfo(T).Pointer;
+    let Child = ptrInfo.child;
+    let elem = parse(Child);
+    let freeElem = free(Child);
+    let grow = growBuf(Child);
+    let finish = finishBuf(Child);
+
+    let discard = fn (gpa: Allocator, buf: []mut Child, n: u32) -> void {
+        if owns(Child) {
+            for 0..n, |j| { freeElem(gpa, buf[j]); }
+        }
+        gpa.dealloc(Child)(buf);
+    };
+
+    return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
+        if !accept(in, '[') { return none(T); }
+
+        let buf: mut []mut Child = undefined;
+        switch gpa.alloc(Child)(8) {
+            @Ok -> |mem| buf = mem[0..8];
+            @Err -> return none(T);
+        }
+
+        let n: mut u32 = 0;
+        let closed: mut bool = accept(in, ']');
+
+        while !closed {
+            if n > 0 and !accept(in, ',') {
+                discard(gpa, buf, n);
+                return none(T);
+            }
+
+            let v = elem(gpa, in);
+            if v.tag == @None {
+                discard(gpa, buf, n);
+                return none(T);
+            }
+
+            if n == buf.len {
+                switch grow(gpa, buf) {
+                    @Some -> |mem| buf = mem;
+                    @None -> {
+                        freeElem(gpa, v.Some);
+                        discard(gpa, buf, n);
+                        return none(T);
+                    }
+                }
+            }
+
+            buf[n] = v.Some;
+            n = n + 1;
+            closed = accept(in, ']');
+        }
+
+        switch finish(gpa, buf, n) {
+            @Some -> |s| return (@Some, s);
+            @None -> {
+                discard(gpa, buf, n);
+                return none(T);
+            }
+        }
+
+        unreachable();
+    };
+};
+
+let parseBool = fn (T: type) -> Parser(T) {
+    return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
+        if acceptWord(in, "true")  { return (@Some, true); }
+        if acceptWord(in, "false") { return (@Some, false); }
+        return none(T);
+    };
+};
+
+let intMax = #(@comptime) fn (T: type) -> T {
+    if std::numeric::Signed::Check(T) {
+        return cast((power(2, bitSizeOf(T) - 2) - 1) * 2 + 1);
+    }
+    else {
+        return cast((power(2, bitSizeOf(T) - 1) - 1) * 2 + 1);
+    }
+};
+
+let intMin = #(@comptime) fn (T: type) -> T {
+    if std::numeric::Signed::Check(T) {
+        return -intMax(T) - 1;
+    }
+    else {
+        return 0;
+    }
+};
+
+let parseInt = fn (T: type) -> Parser(T) {
+    let isSigned = std::numeric::Signed::Check(T);
+    let hi: T = intMax(T);
+    let lo: T = intMin(T);
+
+    return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
+        skipWs(in);
+
+        let neg: mut bool = false;
+        if isSigned {
+            let c = peek(in);
+            if c.tag == @Some and c.Some == '-' {
+                neg = true;
+                _ = in.read();
+            }
+        }
+
+        let res: mut T = 0;
+        let digits: mut usize = 0;
+
+        while true {
+            let c = peek(in);
+            if c.tag == @None or !std::ascii::isDigit(c.Some) { break; }
+            let d: T = cast(c.Some - '0');
+
+            if isSigned {
+                if res < (lo + d) / 10 { return none(T); }
+                res = res * 10 - d;
+            } else {
+                if res > (hi - d) / 10 { return none(T); }
+                res = res * 10 + d;
+            }
+
+            digits = digits + 1;
+            _ = in.read();
+        }
+
+        if digits == 0 { return none(T); }
+
+        if isSigned {
+            if neg { return (@Some, res); }
+            if res < -hi { return none(T); }
+            return (@Some, -res);
+        }
+        else {
+            return (@Some, res);
+        }
+    };
+};
+
+let parseFloat = fn (T: type) -> Parser(T) {
+    return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
+        skipWs(in);
+
+        let neg: mut bool = false;
+        let sign = peek(in);
+        if sign.tag == @Some and sign.Some == '-' {
+            neg = true;
+            _ = in.read();
+        }
+
+        let mant: mut T = 0;
+        let intDigits: mut usize = 0;
+        while true {
+            let c = peek(in);
+            if c.tag == @None or !std::ascii::isDigit(c.Some) { break; }
+            mant = mant * 10 + cast(c.Some - '0');
+            intDigits = intDigits + 1;
+            _ = in.read();
+        }
+        if intDigits == 0 { return none(T); }
+
+        let dot = peek(in);
+        if dot.tag == @None or dot.Some != '.' { return none(T); }
+        _ = in.read();
+
+        let scale: mut T = 1;
+        let fracDigits: mut usize = 0;
+        while true {
+            let c = peek(in);
+            if c.tag == @None or !std::ascii::isDigit(c.Some) { break; }
+            mant = mant * 10 + cast(c.Some - '0');
+            scale = scale * 10;
+            fracDigits = fracDigits + 1;
+            _ = in.read();
+        }
+        if fracDigits == 0 { return none(T); }
+
+        let next = peek(in);
+        if next.tag == @Some and (std::ascii::isAlphaNumeric(next.Some) or next.Some == '_' or next.Some == '.') {
+            return none(T);
+        }
+
+        let res: T = mant / scale;
+        return (@Some, if (neg) -res else res);
+    };
+};
+
+let parseEnum = fn (T: type) -> Parser(T) {
+    let enumInfo = typeInfo(T).Enum;
+
+    return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
+        if !accept(in, '@') { return none(T); }
+
+        for #(@inline) 0..enumInfo.fields.len, |i| {
+            let fld = enumInfo.fields[i];
+
+            if acceptWord(in, fld.name) {
+                let e: T = cast(fld.value);
+                return (@Some, e);
+            }
+        }
+        return none(T);
+    };
+};
+
+let parseArray = fn (T: type) -> Parser(T) {
+    let arrayInfo = typeInfo(T).Array;
+    let elem = parse(arrayInfo.child);
+    let freeElem = free(arrayInfo.child);
+
+    let discard = fn (gpa: Allocator, arr: T, n: u32) -> void {
+        if owns(arrayInfo.child) {
+            for 0..n, |j| { freeElem(gpa, arr[j]); }
+        }
+    };
+
+    return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
+        let res: mut T = undefined;
+        if !accept(in, '[') { return none(T); }
+
+        for 0..arrayInfo.len, |i| {
+            if i > 0 and !accept(in, ',') {
+                discard(gpa, res, i);
+                return none(T);
+            }
+
+            let v = elem(gpa, in);
+            if v.tag == @None {
+                discard(gpa, res, i);
+                return none(T);
+            }
+            res[i] = v.Some;
+        }
+
+        if !accept(in, ']') {
+            discard(gpa, res, arrayInfo.len);
+            return none(T);
+        }
+        return (@Some, res);
+    };
+};
+
+let parseStruct = fn (T: type) -> Parser(T) {
+    let structInfo = typeInfo(T).Struct;
+
+    return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
+        let res: mut T = undefined;
+        if !accept(in, '{') { return none(T); }
+
+        for #(@inline) 0..structInfo.fields.len, |i| {
+            let fld = structInfo.fields[i];
+
+            if i > 0 and !accept(in, ',') {
+                freeFirst(T, i)(gpa, res);
+                return none(T);
+            }
+            if !accept(in, '.') or !acceptWord(in, fld.name) or !accept(in, '=') {
+                freeFirst(T, i)(gpa, res);
+                return none(T);
+            }
+
+            let v = parse(fld.valueType)(gpa, in);
+            if v.tag == @None {
+                freeFirst(T, i)(gpa, res);
+                return none(T);
+            }
+            field(res, fld.name) = v.Some;
+        }
+
+        if !accept(in, '}') {
+            freeFirst(T, structInfo.fields.len)(gpa, res);
+            return none(T);
+        }
+        return (@Some, res);
+    };
+};
+
+let parseUnion = fn (T: type) -> Parser(T) {
+    let unionInfo = typeInfo(T).Union;
+
+    if !unionInfo.isTagged {
+        compileError("Can't parse untagged union.");
+    }
+
+    return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
+        let res: mut T = undefined;
+        if !accept(in, '{') or !accept(in, '.') { return none(T); }
+
+        for #(@inline) 1..unionInfo.fields.len, |i| {
+            let fld = unionInfo.fields[i];
+
+            if acceptWord(in, fld.name) {
+                if !accept(in, '=') { return none(T); }
+
+                if sizeOf(fld.valueType) != 0 {
+                    let v = parse(fld.valueType)(gpa, in);
+                    if v.tag == @None { return none(T); }
+
+                    if !accept(in, '}') {
+                        free(fld.valueType)(gpa, v.Some);
+                        return none(T);
+                    }
+                    field(res, fld.name) = v.Some;
+                }
+                else {
+                    if !accept(in, '(') or !accept(in, ')') or !accept(in, '}') { return none(T); }
+                }
+
+                res.tag = cast(i - 1);
+                return (@Some, res);
+            }
+        }
+        return none(T);
+    };
+};
+
