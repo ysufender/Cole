@@ -1400,6 +1400,15 @@ fn storeTo(self: *JAIR, out: *Writer, dst: u32, srcNode: Ptr, dstType: ?TypeID) 
         else => false,
     };
 
+    const srcIsArray = switch (self.typeTable.get(srcType)) {
+        .Custom => |c| c == .Array,
+        else => false,
+    };
+    if (srcIsArray and self.isScalar(ty)) {
+        try self.write(true, out, "storel %__tmp{d}, %__tmp{d}\n", .{ src, dst });
+        return;
+    }
+
     if (self.isScalar(srcType) and (self.isScalar(ty) or isUnionStorage)) {
         const storeType = if (self.isScalar(ty)) ty else srcType;
         const same = self.sizeOf(srcType) == self.sizeOf(storeType) and

@@ -3928,10 +3928,6 @@ pub fn assertComparable(self: *const Typechecker, this: TypeID, that: TypeID) Er
     }
 
     try switch (thisType) {
-        .Array => |thisArr| switch (thatType) {
-            .Array => |thatArr| self.assertComparable(thisArr.child, thatArr.child),
-            else => Error.ComparisonOnIncompatibleTypes,
-        },
         .Enum => |thisEnm| switch (thatType) {
             .Enum => |thatEnm|
                 if (thisEnm.name == thatEnm.name) { }

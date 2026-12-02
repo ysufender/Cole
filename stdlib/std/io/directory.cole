@@ -24,7 +24,6 @@ pub let Dir = struct {
         type: EntryType,
         
         pub let deinit = fn (self: Entry, gpa: Allocator) -> void {
-            gpa.dealloc(u8)(self.name);
         };
     };
 
@@ -104,9 +103,11 @@ let DIR = #(@extern, @opaque, 0, @align, 1) struct { };
 
 
 let dirent = #(@extern, @struct) struct {
-    /* @Beware may have other fields */
-    d_type: c_uchar,
-    d_name: c_array(256, mut c_char),
+    d_ino   : c_ulong,
+    d_off   : c_long,
+    d_reclen: c_ushort,
+    d_type  : c_uchar,
+    d_name  : c_array(256, mut c_char),
 };
 
 let EntryType = enum {
