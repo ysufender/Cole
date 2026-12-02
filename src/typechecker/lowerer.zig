@@ -858,8 +858,8 @@ fn inlineForLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser
     var captureType: TypeID = undefined;
     var dataPtr: Comptime.Value.Ptr = undefined;
 
-    const previ = self.typechecker.folder.setFlag(.InComptimeCall, true);
-    defer _ = self.typechecker.folder.setFlag(.InComptimeCall, previ);
+    const pv = self.typechecker.folder.setFlag(.StaticPass, true);
+    defer _ = self.typechecker.folder.setFlag(.StaticPass, pv);
 
     if (isRange) {
         const startExpr = ast.extra[extraPtr];

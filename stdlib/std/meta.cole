@@ -1,0 +1,34 @@
+pub let isMutable = fn (T: type) -> bool {
+    return switch typeInfo(T) {
+        @Struct -> |str| str.mutable,
+        @Union -> |uni| uni.mutable,
+        @Enum -> |enm| enm.mutable,
+        @Array -> |arr| arr.mutable, 
+        @Function -> |func| func.mutable,
+        @Pointer -> |ptr| ptr.mutable,
+        @Integer -> |integer| integer.mutable,
+        @Bool -> |b| b,
+        @Float -> |f| f,
+        @Void -> false,
+        @CInt -> |m| m,
+        @CUInt -> |m| m,
+        @CChar -> |m| m,
+        @CUChar -> |m| m,
+        @CDouble -> |m| m,
+        @CLong -> |m| m,
+        @CULong -> |m| m,
+        @CShort -> |m| m,
+        @CUShort -> |m| m,
+        @CSize -> |m| m,
+        @Any -> |m| m,
+        @ComptimeInt -> false,
+        @ComptimeFloat -> false,
+        @EnumLiteral -> false,
+        @Noreturn -> false,
+        @Type -> false,
+    };
+};
+
+pub let makeMutable = fn (T: type) -> type {
+    return if (isMutable(T)) T else mut T;
+};

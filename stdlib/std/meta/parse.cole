@@ -1,8 +1,8 @@
-import std::memory::allocator;
-
 import std::io::stream as Stream;
+import std::memory::allocator;
 import std::numeric;
 import std::ascii;
+import std::meta;
 import std;
 
 import builtin;
@@ -442,7 +442,7 @@ let parseInt = fn (T: type) -> Parser(T) {
             }
         }
 
-        let res: mut T = 0;
+        let res: std::meta::makeMutable(T) = 0;
         let digits: mut usize = 0;
 
         while true {
@@ -486,7 +486,7 @@ let parseFloat = fn (T: type) -> Parser(T) {
             _ = in.read();
         }
 
-        let mant: mut T = 0;
+        let mant: std::meta::makeMutable(T) = 0;
         let intDigits: mut usize = 0;
         while true {
             let c = peek(in);
@@ -501,7 +501,7 @@ let parseFloat = fn (T: type) -> Parser(T) {
         if dot.tag == @None or dot.Some != '.' { return none(T); }
         _ = in.read();
 
-        let scale: mut T = 1;
+        let scale: std::meta::makeMutable(T) = 1;
         let fracDigits: mut usize = 0;
         while true {
             let c = peek(in);
@@ -553,7 +553,7 @@ let parseArray = fn (T: type) -> Parser(T) {
     };
 
     return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
-        let res: mut T = undefined;
+        let res: std::meta::makeMutable(T) = undefined;
         if !accept(in, '[') { return none(T); }
 
         for 0..arrayInfo.len, |i| {
@@ -582,7 +582,7 @@ let parseStruct = fn (T: type) -> Parser(T) {
     let structInfo = typeInfo(T).Struct;
 
     return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
-        let res: mut T = undefined;
+        let res: std::meta::makeMutable(T) = undefined;
         if !accept(in, '{') { return none(T); }
 
         for #(@inline) 0..structInfo.fields.len, |i| {
@@ -621,7 +621,7 @@ let parseUnion = fn (T: type) -> Parser(T) {
     }
 
     return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
-        let res: mut T = undefined;
+        let res: std::meta::makeMutable(T) = undefined;
         if !accept(in, '{') or !accept(in, '.') { return none(T); }
 
         for #(@inline) 1..unionInfo.fields.len, |i| {

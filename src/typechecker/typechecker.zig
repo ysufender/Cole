@@ -3660,7 +3660,11 @@ pub fn assertCastable(self: *Typechecker, from: TypeID, to: TypeID, unsafe: bool
             .Integer => |int| try functional.throwIf(int.size <= 0, Error.SizeMismatch),
             else => try functional.throwIf(!self.isInt(to), Error.IncompatibleTypes)
         },
-        .ComptimeInt => try functional.throwIf(!self.isInt(to) and !self.isFloat(to) and !(unsafe and self.isCPtr(to)), Error.IncompatibleTypes),
+        .ComptimeInt => try functional.throwIf(
+            !self.isInt(to)
+            and !self.isFloat(to)
+            and !(unsafe and self.isCPtr(to))
+            and toType != .Enum, Error.IncompatibleTypes),
         .ComptimeFloat => try functional.throwIf(!self.isFloat(to) and !self.isInt(to), Error.IncompatibleTypes),
         .Integer => |fromInt| switch (toType) {
             .Integer => |toInt| try functional.throwIf(
@@ -3668,6 +3672,7 @@ pub fn assertCastable(self: *Typechecker, from: TypeID, to: TypeID, unsafe: bool
                 else !toInt.canContain(fromInt),
                 Error.SizeMismatch
             ),
+            .Enum => try functional.throwIf(fromInt.size > 32, Error.IncompatibleTypes),
             else => try functional.throwIf(!self.isInt(to) and !self.isFloat(to) and toType != .Enum, Error.IncompatibleTypes)
         },
         .Float => try functional.throwIf(!self.isInt(to) and !self.isFloat(to), Error.IncompatibleTypes),

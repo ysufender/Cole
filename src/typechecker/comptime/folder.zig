@@ -1242,9 +1242,11 @@ pub fn evalDecl(self: *Folder, declPtr: defines.DeclPtr, maybeExpected: ?TypeID)
                     return v;
                 }
                 else {
-                    self.report("Failed to evaluate comptime capture '{s}'.", .{
-                        self.typechecker.builder.getInternedString(key),
-                    });
+                    if (!self.getFlag(.StaticPass)) {
+                        self.report("Failed to evaluate comptime capture '{s}'.", .{
+                            self.typechecker.builder.getInternedString(key),
+                        });
+                    }
                     return Error.EarlyEval;
                 }
             }
@@ -1265,9 +1267,11 @@ pub fn evalDecl(self: *Folder, declPtr: defines.DeclPtr, maybeExpected: ?TypeID)
                     return v;
                 }
                 else {
-                    self.report("Failed to evaluate comptime parameter '{s}'.", .{
-                        self.typechecker.builder.getInternedString(key),
-                    });
+                    if (!self.getFlag(.StaticPass)) {
+                        self.report("Failed to evaluate comptime parameter '{s}'.", .{
+                            self.typechecker.builder.getInternedString(key),
+                        });
+                    }
                     return Error.EarlyEval;
                 }
             }
@@ -3854,6 +3858,20 @@ fn castValue(self: *Folder, valuePtr: Comptime.Value.Ptr, to: TypeID, _: bool) E
                     .Type = to,
                     .To = @intCast(fromInt),
                 },
+            },
+            .Enum =>
+                if (std.math.maxInt(u32) < fromInt) {
+                    self.report("Given integer '{d}' is too big to be cast to '{s}'.", .{
+                        fromInt,
+                        try self.typechecker.typeName(undefined, to),
+                    });
+                    return Error.SizeMismatch;
+                }
+                else .{
+                .Enum = .{
+                    .Type = to,
+                    .Value = @intCast(fromIn)
+                }
             },
             else =>
                 if (self.typechecker.isInt(to)) value
