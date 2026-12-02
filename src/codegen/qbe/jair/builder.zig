@@ -145,6 +145,7 @@ pub fn build(self: *Builder) Error!JAIR {
         const name: defines.StringPtr = switch (self.typeTable.get(@intCast(id))) {
             .Custom => |custom| switch (custom) {
                 .Opaque => |v| v.name,
+                .Array => |v| v.name,
                 .Aggregate => |v| v.name,
                 .Union => |v| v.name,
             },
@@ -1049,10 +1050,12 @@ fn convertType(self: *Builder, id: TypeID) Error!TypeID {
             8 => .{ .Byte = int.signed },
             else => unreachable,
         },
-        .Array => .{ .Custom = .{ .Opaque = .{
+        .Array => |arr| .{ .Custom = .{ .Array = .{
             .name = try self.typeName(id),
             .alignment = try self.typechecker.alignOf(id),
             .size = try self.byteSize(id),
+            .child = try self.convertType(arr.child),
+            .len = arr.len,
         } } },
         .Union => |uni| if (uni.isTagged)
             JAIR.Type{ .Custom = .{ .Aggregate = .{

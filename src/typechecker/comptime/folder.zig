@@ -3870,7 +3870,7 @@ fn castValue(self: *Folder, valuePtr: Comptime.Value.Ptr, to: TypeID, _: bool) E
                 else .{
                 .Enum = .{
                     .Type = to,
-                    .Value = @intCast(fromIn)
+                    .Value = @intCast(fromInt)
                 }
             },
             else =>

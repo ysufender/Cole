@@ -40,6 +40,13 @@ pub const Type = union(enum) {
             size: u32,
             alignment: u32,
         },
+        Array: struct {
+            name: defines.StringPtr,
+            size: u32,
+            alignment: u32,
+            child: TypeID,
+            len: u32,
+        },
         Aggregate: struct {
             name: defines.StringPtr,
             size: u32,
@@ -176,6 +183,24 @@ pub fn codegen(self: *JAIR, context: *Context, qbeOut: *std.Io.Dir, allocator: s
                         opaqueType.alignment,
                         opaqueType.size,
                     });
+                },
+                .Array => |array| {
+                    if (array.size == 0 or array.len == 0) continue;
+
+                    _ = std.mem.replace(
+                        u8,
+                        self.strings[array.name],
+                        "::",
+                        "__",
+                        @constCast(self.strings[array.name]),
+                    );
+
+                    try self.write(true, out, "type :{s} = align {d} {{ ", .{
+                        self.strings[array.name],
+                        array.alignment,
+                    });
+                    try self.aggregateTypeString(out, array.child);
+                    try self.write(false, out, " {d} }}\n", .{array.len});
                 },
                 .Union => |uni| {
                     if (uni.size == 0 or uni.fields.len == 0) continue;
@@ -739,7 +764,7 @@ fn construct(self: *JAIR, out: *Writer, node: *const Node) Error!u32 {
             for (args[0 .. len - 1]) |arg| _ = try self.generateExpr(out, arg);
             try self.storeTo(out, base, args[len - 1], null);
         },
-        .Opaque => {
+        .Opaque, .Array => {
             if (len == 0) return base;
             const stride = if (size % len == 0) size / len
                 else self.sizeOf(self.nodes.items(.type)[args[0]]);
@@ -1237,6 +1262,7 @@ fn alignOf(self: *const JAIR, typeID: TypeID) u32 {
         .Void => 1,
         .Custom => |c| switch (c) {
             .Opaque => |o| o.alignment,
+            .Array => |o| o.alignment,
             .Union => |o| o.alignment,
             .Aggregate => |o| o.alignment,
         },
@@ -1254,6 +1280,7 @@ fn sizeOf(self: *const JAIR, typeID: TypeID) u32 {
         .Void => 0,
         .Custom => |c| switch (c) {
             .Opaque => |o| o.size,
+            .Array => |o| o.size,
             .Union => |o| o.size,
             .Aggregate => |o| o.size,
         },
@@ -1368,7 +1395,7 @@ fn storeTo(self: *JAIR, out: *Writer, dst: u32, srcNode: Ptr, dstType: ?TypeID) 
     const isUnionStorage = switch (self.typeTable.get(ty)) {
         .Custom => |custom| switch (custom) {
             .Union => true,
-            .Opaque, .Aggregate => false,
+            .Opaque, .Array, .Aggregate => false,
         },
         else => false,
     };
