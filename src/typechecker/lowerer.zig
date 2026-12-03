@@ -1666,21 +1666,25 @@ fn call(self: *Lowerer, stmt: bool, exprPtr: defines.ExpressionPtr, extraPtr: de
                 const constant = try self.addConstant(resultingValue, ofType);
                 break :res self.typechecker.builder.literal(constant);
             }
-            else self.typechecker.builder.call(
-                fnc.returnType,
-                stmt,
-                if (member != null and !member.?.generic) callee: {
-                    const decl = member.?.decl;
-                    const prevInst = self.typechecker.folder.currentInstantiation;
-                    self.typechecker.folder.currentInstantiation = self.typechecker.symbols.getDecl(decl).scope;
-                    defer self.typechecker.folder.currentInstantiation = prevInst;
+            else res: {
+                const callNode = try self.typechecker.builder.call(
+                    fnc.returnType,
+                    stmt,
+                    if (member != null and !member.?.generic) callee: {
+                        const decl = member.?.decl;
+                        const prevInst = self.typechecker.folder.currentInstantiation;
+                        self.typechecker.folder.currentInstantiation = self.typechecker.symbols.getDecl(decl).scope;
+                        defer self.typechecker.folder.currentInstantiation = prevInst;
 
-                    const val = try self.typechecker.folder.evalDecl(decl, funcType);
-                    break :callee try self.typechecker.builder.literal(try self.addConstant(val, funcType));
-                }
-                else try self.expression(func, funcType),
-                args
-            ),
+                        const val = try self.typechecker.folder.evalDecl(decl, funcType);
+                        break :callee try self.typechecker.builder.literal(try self.addConstant(val, funcType));
+                    }
+                    else try self.expression(func, funcType),
+                    args
+                );
+
+                break :res self.coerceCallResult(callNode, fnc.returnType, ofType);
+            },
         else => |t| {
             self.report("Unreachable branch: {s}", .{@tagName(t)});
             return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
@@ -2352,6 +2356,23 @@ fn elementOffset(self: *Lowerer, rawIndex: JIR.Ptr, elementType: TypeID) Error!J
     const stride = try self.typechecker.builder.literal(strideConstant);
 
     return self.typechecker.builder.mul(wideIndex, stride);
+}
+
+fn isScalarType(self: *Lowerer, typeID: TypeID) bool {
+    return switch (self.typechecker.typeTable.get(typeID)) {
+        .Bool, .Float, .Integer, .CInt, .CUInt,
+        .CChar, .CUChar, .CDouble, .CLong, .CULong,
+        .CShort, .CUShort, .CSize => true,
+        else => false,
+    };
+}
+
+fn coerceCallResult(self: *Lowerer, node: JIR.Ptr, returnType: TypeID, ofType: TypeID) Error!JIR.Ptr {
+    if (self.typechecker.context.settings.buildInfo.backend != .QBE) return node;
+    if (returnType == ofType) return node;
+    if (!self.isScalarType(returnType) or !self.isScalarType(ofType)) return node;
+
+    return self.typechecker.builder.construct(ofType, &.{node});
 }
 
 pub fn handler(self: *Lowerer, comptime name: []const u8, ofType: TypeID) Error!JIR.Ptr {
