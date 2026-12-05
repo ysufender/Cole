@@ -56,7 +56,7 @@ pub let Dir = struct {
 
             let intermediate = IntermediaryEntry(entry.d_name.ptr[0..end], entry.d_type);
 
-            return (@Some, cast(intermediate.name), cast(intermediate.type));
+            return (@Some, (cast(intermediate.name), cast(intermediate.type)));
         };
 
         pub let reset = fn (self: *mut Iterator) -> void {

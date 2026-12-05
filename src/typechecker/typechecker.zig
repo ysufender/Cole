@@ -1611,8 +1611,8 @@ fn typecheckArrayInitialization(self: *Typechecker, ast: *const Parser.AST, arr:
 }
 
 fn typecheckUnionInitialization(self: *Typechecker, ast: *const Parser.AST, uni: *const Types.Union, range: defines.Range) Error!void {
-    if (range.len() < 1) {
-        self.report("Expected a field enum in union initialization.", .{ });
+    if (range.len() != 2) {
+        self.report("Expected a field enum and payload in union initialization.", .{ });
         return Error.InitializerCountMismatch;
     }
 
@@ -1641,7 +1641,7 @@ fn typecheckUnionInitialization(self: *Typechecker, ast: *const Parser.AST, uni:
     };
 
     const field = uni.fields[findex];
-    _ = try self.typecheckExpressionListRange(range.subRange(1), field.valueType);
+    _ = try self.typecheckExpression(ast.extra[range.at(1)], field.valueType);
     if (field.isComptime) {
         _ = try self.folder.constructFromList(
             field.valueType,

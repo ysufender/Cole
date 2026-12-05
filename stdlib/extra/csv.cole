@@ -26,14 +26,13 @@ pub let CSV = fn (T: type) -> type {
         fields[idx] = (true, info.fields[idx].name, mut []mut fieldType, false);
     }
 
-    let Inner = newType((
-        @Struct,
+    let Inner = newType((@Struct, (
         false,
         "discard",
         fields[0..fields.len],
         fields[0..0],
         false,
-    ));
+    )));
 
     return struct {
         let Self = this();

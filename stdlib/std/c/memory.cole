@@ -2,7 +2,7 @@ import std::memory::allocator;
 
 let Result = std::memory::allocator::Result;
 
-pub let Allocator = std::memory::allocator::Allocator(undefined, create, destroy, alloc, dealloc, _realloc);
+pub let Allocator= std::memory::allocator::Allocator(undefined, create, destroy, alloc, dealloc, _realloc);
 
 pub let copy = fn (T: type) -> *fn ([]mut T, []T) -> void {
     return fn (to: []mut T, from: []T) -> void {

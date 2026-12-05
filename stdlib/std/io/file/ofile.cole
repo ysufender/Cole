@@ -33,6 +33,8 @@ pub let OFile = struct {
             else if (append) fopen(cast(path.ptr), "a")
             else fopen(cast(path.ptr), "w");
 
+        gpa.dealloc(u8)(path);
+
         return
             if (res == undefined) (@None, ())
             else (@Some, res);

@@ -1,0 +1,190 @@
+import std::collections::arraylist;
+import std::collections::hashmap;
+import std::memory::allocator;
+import std::io::memorystream;
+import std::io::file as File;
+import std::meta::parse;
+import std::hash;
+import std::fmt;
+import std::io;
+import std;
+
+import extra::build as Build;
+
+let HashMap = std::collections::hashmap::HashMap;
+let ArrayList = std::collections::arraylist::ArrayList;
+let Allocator = std::memory::allocator::Allocator;
+let MemoryStream = std::io::memorystream::MemoryStream;
+
+let StepMap = HashMap([]u8, Build::Step, std::hash::FNV1a64, 75);
+let StepAcc = HashMap([]u8, u8, std::hash::FNV1a64, 75);
+let StepList = ArrayList([]u8);
+
+pub let Project = union(enum) {
+    Err: []u8,
+    Ok: OkPayload,
+
+    pub let init = fn (gpa: Allocator, name: []u8) -> mut Project {
+        return (@Ok, (name, StepMap::init(gpa).Some, gpa));
+    };
+
+    pub let step = fn (self: mut Project, step: Build::Step) -> Project {
+        switch self.tag {
+            @Err -> { }
+            else -> {
+                if self.Ok.steps.&.contains(step.name) {
+                     self = (@Err, "Duplicate step");
+                }
+                else {
+                    switch self.Ok.steps.&.put(self.Ok.gpa, step.name, step) {
+                        @Err -> {
+                             self = (@Err, "Allocator error whilst adding step");
+                        }
+                        else -> { }
+                    }
+                }
+            }
+        }
+
+        return self;
+    };
+
+    pub let multiStep = fn (self: mut Project, steps: []Build::Step) -> mut Project {
+        switch self.tag {
+            @Err -> { }
+            else -> {
+                for steps, |step| {
+                    self = self.step(step);
+                    if self.tag == @Err { break; }
+                }
+            }
+        }
+
+        return self;
+    };
+
+    pub let build = fn (self: Project, target: []u8) -> std::Option([]u8) {
+        switch self {
+            @Err -> |err| return (@Some, err);
+            @Ok -> { }
+        }
+
+        let ok = self.Ok;
+
+        if ok.steps.size == 0 { return (@Some, "No steps to run."); }
+        if !ok.steps.&.contains(target) { return (@Some, "Unknown step."); }
+
+        let toBuild: mut any = StepList::empty;
+        let acc: mut any = StepAcc::init(ok.gpa).Some;
+        let visited: mut any = StepAcc::init(ok.gpa).Some;
+
+        let err = ok.resolve(target, toBuild.&, acc.&, visited.&); 
+        if err.tag == @Some { return err; }
+
+        let stdout = std::io::StdOut();
+        std::fmt::print("> % steps to build.", (u32))((toBuild.items.len), stdout);
+        for toBuild.items, |target| {
+            let step = ok.steps.&.get(target).Some;
+            let err: mut any = step.prebuild();
+            if err.tag == @Some { return err; }
+            err = step.build();
+            if err.tag == @Some { return err; }
+            touch(ok.gpa, step);
+        }
+
+        return (@None, ());
+    };
+};
+
+let OkPayload = struct {
+    name: []u8,
+    steps: StepMap,
+    gpa: Allocator,
+
+    pub let resolve = fn (self: OkPayload, target: []u8, toBuild: *mut StepList, acc: *mut StepAcc, visited: *mut StepAcc) -> std::Option([]u8) {
+        let step: mut *Build::Step = undefined;
+        switch self.steps.&.get(target) {
+            @Some -> |_step| {
+                if acc.get(target).tag == @Some {
+                    return (@Some, "Dependency cycle.");
+                }
+                step = _step;
+            }
+            else -> {
+                return (@Some, "Unknown step.");
+            }
+        }
+
+        let willBuild: mut bool = step.dependencies.items.len == 0 or step.options.alwaysRun;
+        _ = acc.put(self.gpa, target, 0);
+
+        for step.dependencies.items, |dep| {
+            switch dep {
+                @Step -> {
+                    let count = toBuild.items.len;
+                    let err = self.resolve(dep.Step, toBuild, acc, visited);
+                    if err.tag == @Some { return (@Some, err.Some); }
+                    if count != toBuild.items.len {
+                        willBuild = true;
+                    }
+                }
+                else -> {
+                    if isModified(self.gpa, dep.File) {
+                        willBuild = true;
+                    }
+                }
+            }
+        }
+
+        if willBuild and !visited.contains(target) {
+            _ = toBuild.append(self.gpa, target);
+        }
+
+        _ = acc.remove(target);
+        _ = visited.put(self.gpa, target, 0);
+
+        return (@None, ());
+    };
+};
+
+let isModified = fn (gpa: Allocator, path: []u8) -> bool {
+    let current = File::getInfo(path);
+
+    let buffer: [512]mut u8 = #(@noComptime) undefined;
+    let memstr = MemoryStream::init(buffer[0..512]);
+    let stream = memstr.&.ostream();
+
+    std::fmt::write("build/.cache/%", ([]u8))((path), stream);
+    let cachePath = memstr.&.slice();
+    let cacheFile = File::Input::open(gpa, cachePath, false).Ok;
+    let cacheStream = cacheFile.stream();
+    let cached = switch std::meta::parse::parse(File::Info)(gpa, cacheStream) { @Some -> |m| m, else -> current };
+    _ = cacheStream.close();
+
+    if current.neq(cached) {
+        return true;
+    }
+
+    return false;
+}; 
+
+let touch = fn (gpa: Allocator, step: *Build::Step) -> void {
+    for step.dependencies.items, |dep| {
+        if dep.tag == @Step {
+            continue;
+        }
+
+        let current = File::getInfo(dep.File);
+
+        let buffer: [512]mut u8 = #(@noComptime) undefined;
+        let memstr = MemoryStream::init(buffer[0..512]);
+        let stream = memstr.&.ostream();
+
+        std::fmt::write("build/.cache/%", ([]u8))((dep.File), stream);
+        let cachePath = memstr.&.slice();
+        let cacheFile = File::Output::open(gpa, cachePath, false, false).Some;
+        let cacheStream = cacheFile.stream();
+        std::fmt::write("%", (File::Info))((current), cacheStream);
+        _ = cacheStream.close();
+    }
+};

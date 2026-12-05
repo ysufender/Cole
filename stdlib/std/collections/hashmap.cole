@@ -238,7 +238,7 @@ pub let HashMap = fn (K: type, V: type, Hasher: type, MLP: u32) -> type {
                     return (@None, ());
                 }
                 else if status == Used and cmpKey(self.keys[index], key) {
-                    return (@Some, self.keys[index].&, self.values[index].&, self.metadata[index].&);
+                    return (@Some, (self.keys[index].&, self.values[index].&, self.metadata[index].&));
                 }
 
                 index = (index + 1) & (self.capacity - 1);

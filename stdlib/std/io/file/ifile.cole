@@ -32,6 +32,7 @@ pub let IFile = struct {
             else "r";
 
         let res = fopen(cast(path.ptr), cast(mode.ptr));
+        gpa.dealloc(u8)(path);
 
         return
             if (res == undefined) (@Err, ())

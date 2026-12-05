@@ -6,9 +6,7 @@ pub let Error = enum {
     Undefined,
 };
 
-pub let Result = fn (T: type) -> type {
-    return std::Result(T, Error);
-};
+pub let Result = fn (T: type) -> type { return std::Result(T, Error); };
 
 pub let Allocator = struct {
     context: *mut void,

@@ -9,6 +9,7 @@ build/
 .cache
 
 **/build
+!stdlib/extra/build
 src/res/vendor
 
 *out
