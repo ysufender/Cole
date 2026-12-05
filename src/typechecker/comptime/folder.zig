@@ -3139,7 +3139,9 @@ pub fn constructFromList(self: *Folder, typeID: TypeID, _range: defines.Range) E
             return self.constructArrayFromList(typeID, arr.child, range);
         },
 
-        .Pointer => self.eval(ast.extra[range.at(0)], typeID),
+        .Pointer => |ptr|
+            if (ptr.size == .Slice) self.constructSliceFromList(typeID, ptr.child, range)
+            else self.eval(ast.extra[range.at(0)], typeID),
 
         .Type => {
             return self.evalNewTuple(range);
@@ -3205,6 +3207,31 @@ fn constructUnion(
             .Value = value,
         },
     });
+}
+
+fn constructSliceFromList(self: *Folder, arr: TypeID, child: TypeID, range: defines.Range) Error!Comptime.Value.Ptr {
+    const ast = self.typechecker.context.getAST(self.typechecker.currentFile);
+
+    const addrs = self.arena.allocator().alloc(Comptime.Value.Ptr, range.len())
+        catch return Error.AllocatorFailure;
+
+    for (range.start..range.end, 0..) |ptr, idx| {
+        addrs[idx] = try self.eval(ast.extra[ptr], child);
+    }
+
+    const address = self.memory.items.len;
+    for (addrs) |addr| {
+        _ = try self.appendValue(self.getValue(addr));
+    }
+
+    return self.appendValue(.{
+        .Slice = .{
+            .Type = arr,
+            .To = @intCast(address),
+            .Size = range.len(),
+        },
+    });
+
 }
 
 fn constructArrayFromList(self: *Folder, arr: TypeID, child: TypeID, range: defines.Range) Error!Comptime.Value.Ptr {

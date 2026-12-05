@@ -212,21 +212,50 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
                         .end = @intCast(start + slice.Size),
                     },
                 }},
-                .Pointer => .{
-                    .Aggregate = .{
-                        .type = try self.typechecker.registerType(.{
-                            .Array = .{
-                                .mutable = ofType.Pointer.mutable,
-                                .child = ofType.Pointer.child,
-                                .len = slice.Size,
-                                .isCStyle = false,
-                            },
-                        }),
-                        .data = .{
-                            .start = @intCast(start),
-                            .end = @intCast(start + slice.Size),
+                .Pointer => |pointer| slicePtr: {
+                    const arrayType = try self.typechecker.registerType(.{
+                        .Array = .{
+                            .mutable = pointer.mutable,
+                            .child = pointer.child,
+                            .len = slice.Size,
+                            .isCStyle = false,
                         },
-                    },
+                    });
+
+                    if (pointer.size != .Slice) {
+                        break :slicePtr .{
+                            .Aggregate = .{
+                                .type = arrayType,
+                                .data = .{
+                                    .start = @intCast(start),
+                                    .end = @intCast(start + slice.Size),
+                                },
+                            },
+                        };
+                    }
+
+                    const backing = try self.typechecker.builder.addConstant(.{
+                        .Array = .{
+                            .type = arrayType,
+                            .data = .{
+                                .start = @intCast(start),
+                                .end = @intCast(start + slice.Size),
+                            },
+                        },
+                    });
+                    _ = try self.typechecker.builder.addConstant(.{
+                        .Integer = .{ .u32 = @intCast(slice.Size) },
+                    });
+
+                    break :slicePtr .{
+                        .Aggregate = .{
+                            .type = ofTypePtr,
+                            .data = .{
+                                .start = @intCast(backing),
+                                .end = @intCast(backing + 2),
+                            },
+                        },
+                    };
                 },
                 else => return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src()),
             };
@@ -1957,6 +1986,12 @@ fn expressionList(self: *Lowerer, extraPtr: defines.OpaquePtr, expected: TypeID)
         else => null,
     };
 
+    const isSliceLiteral = switch (eti) {
+        .Pointer => |ptr| ptr.size == .Slice and
+            (exprs.len() != 1 or !self.typechecker.singleItemConverts(ast.extra[exprs.start], expected)),
+        else => false,
+    };
+
     var unionPayloadIsWhole = false;
 
     if (unionStructPayload) |payloadTypeID| {
@@ -2006,6 +2041,7 @@ fn expressionList(self: *Lowerer, extraPtr: defines.OpaquePtr, expected: TypeID)
                 break :blk uni.fields[i].valueType;
             },
             .Function => |func| func.argTypes[i],
+            .Pointer => |ptr| if (isSliceLiteral) ptr.child else expected,
             else => expected,
         });
         exs[i] = try self.expression(ast.extra[@intCast(exprPtr)], t);
@@ -2030,8 +2066,47 @@ fn expressionList(self: *Lowerer, extraPtr: defines.OpaquePtr, expected: TypeID)
 
             break :blk self.typechecker.builder.construct(expected, exs);
         },
+        .Pointer => |ptr| if (isSliceLiteral)
+            self.sliceLiteral(expected, ptr.mutable, ptr.child, exs)
+        else
+            self.typechecker.builder.grouping(exs),
         else => self.typechecker.builder.grouping(exs),
     };
+}
+
+fn sliceLiteral(
+    self: *Lowerer,
+    sliceType: TypeID,
+    mutable: bool,
+    child: TypeID,
+    elements: []const JIR.Ptr,
+) Error!JIR.Ptr {
+    if (elements.len == 0) {
+        return self.typechecker.builder.literal(
+            try self.typechecker.builder.addConstant(.{ .Undefined = sliceType }),
+        );
+    }
+
+    const arrayType = try self.typechecker.registerType(.{
+        .Array = .{
+            .mutable = mutable,
+            .child = child,
+            .len = @intCast(elements.len),
+            .isCStyle = false,
+        },
+    });
+
+    const array = try self.typechecker.builder.construct(arrayType, elements);
+    const data = try self.typechecker.builder.dot(
+        array,
+        try self.typechecker.builder.internString("data"),
+        arrayType,
+    );
+    const len = try self.typechecker.builder.literal(
+        try self.typechecker.builder.addConstant(.{ .Integer = .{ .u32 = @intCast(elements.len) } }),
+    );
+
+    return self.typechecker.builder.construct(sliceType, &.{ data, len });
 }
 
 fn indexing(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {

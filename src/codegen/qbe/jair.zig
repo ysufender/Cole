@@ -77,6 +77,7 @@ pub const Constant = union(enum) {
         Cole: defines.StringPtr,
     },
     Function: defines.StringPtr,
+    Address: Constant.Ptr,
     Aggregate: struct {
         Type: TypeID,
         Init: []const Constant.Ptr,
@@ -377,6 +378,12 @@ fn constant(self: *JAIR, out: *Writer, bare: bool, constPtr: Constant.Ptr) Error
             try self.write(false, out, "l {s}$__const{d}", .{
                 if (bare) "" else "copy ",
                 constPtr,
+            });
+        },
+        .Address => |target| {
+            try self.write(false, out, "l {s}$__const{d}", .{
+                if (bare) "" else "copy ",
+                target,
             });
         },
     }
@@ -1294,7 +1301,7 @@ fn dataItems(self: *JAIR, out: *Writer, em: *DataEmitter, ptr: Constant.Ptr) Err
         .Byte => 1,
         .Half => 2,
         .Word, .Single => 4,
-        .Long, .Double, .Function, .String => 8,
+        .Long, .Double, .Function, .String, .Address => 8,
         .Aggregate => |a| self.alignOf(a.Type),
     };
 
@@ -1380,6 +1387,10 @@ fn dataItems(self: *JAIR, out: *Writer, em: *DataEmitter, ptr: Constant.Ptr) Err
                 });
                 break :blk 16;
             },
+        },
+        .Address => |target| blk: {
+            try self.write(false, out, "l $__const{d}", .{target});
+            break :blk 8;
         },
         .Aggregate => unreachable,
     };

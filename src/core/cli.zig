@@ -67,7 +67,6 @@ const flags = std.StaticStringMap(Flag).initComptime(&(.{
     .{ "--no-comptime", .Flag },
 
 } ++ if (common.debug.isDebug) .{
-
     .{ "--print-ast", .Flag },
     .{ "--print-ast-full", .Flag },
 
@@ -255,9 +254,7 @@ pub fn parseCLI(allocator: std.mem.Allocator, _args: std.process.Args, io: std.I
                 allocator
             ),
             .buildInfo = .{
-                .backend =
-                    if (cliFlags.contains("--debug")) .C
-                    else targetBackend,
+                .backend = targetBackend,
                 .isDebug = cliFlags.contains("--debug"),
                 .optimization = @enumFromInt(
                     if (cliFlags.contains("--debug")) 0

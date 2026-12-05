@@ -1402,6 +1402,11 @@ pub fn typecheckExpressionList(self: *Typechecker, extra: defines.OpaquePtr, _ma
         if (maybeExpected) |expected|
             if (range.len() == 1) switch (self.typeTable.get(expected)) {
                 .Type, .Struct, .Enum, .Union, .Array => return self.typecheckExpressionListRange(range, expected),
+                .Pointer => |ptr| return
+                    if (ptr.size == .Slice and !self.singleItemConverts(ast.extra[range.at(0)], expected))
+                        self.typecheckExpressionListRange(range, expected)
+                    else
+                        self.typecheckExpression(ast.extra[range.at(0)], expected),
                 else => return self.typecheckExpression(ast.extra[range.at(0)], expected),
             }
             else expected
@@ -1412,6 +1417,11 @@ pub fn typecheckExpressionList(self: *Typechecker, extra: defines.OpaquePtr, _ma
         };
 
     return self.typecheckExpressionListRange(range, expected);
+}
+
+pub fn singleItemConverts(self: *Typechecker, item: defines.ExpressionPtr, sliceType: TypeID) bool {
+    const itemType = self.typecheckExpression(item, sliceType) catch return false;
+    return self.suitable(sliceType, itemType);
 }
 
 pub fn typecheckExpressionListRange(self: *Typechecker, range: defines.Range, expected: TypeID) Error!TypeID {
@@ -1433,16 +1443,20 @@ pub fn typecheckExpressionListRange(self: *Typechecker, range: defines.Range, ex
         .Struct => |str| try self.typecheckStructInitialization(ast, &str, range),
         .Union => |uni| try self.typecheckUnionInitialization(ast, &uni, range),
         .Array => |arr| try self.typecheckArrayInitialization(ast, &arr, range),
-        .Pointer => {
-            if (range.len() != 1) {
+        .Pointer => |ptr| {
+            if (range.len() != 1 and ptr.size != .Slice) {
                 self.report("Can't initialize '{s}' with {d} values.", .{
                     try self.typeName(self.arena.allocator(), expected),
                     range.len(),
                 });
                 return Error.InitializerCountMismatch;
             }
-
-            _ = try self.typecheckExpression(ast.extra[range.at(0)], expected);
+            else if (ptr.size == .Slice) {
+                try self.typecheckSliceInitialization(ast, &ptr, range);
+            }
+            else {
+                _ = try self.typecheckExpression(ast.extra[range.at(0)], expected);
+            }
         },
         .Void => try self.typecheckGeneralInitialization(ast, expected, range),
         .Type => {
@@ -1545,6 +1559,25 @@ fn typecheckStructInitialization(self: *Typechecker, ast: *const Parser.AST, str
             self.builder.getInternedString(field.name),
             try self.typeName(self.arena.allocator(), field.valueType),
             try self.typeName(self.arena.allocator(), initializerType),
+        });
+        return Error.TypeMismatch;
+    }
+}
+
+fn typecheckSliceInitialization(self: *Typechecker, ast: *const Parser.AST, arr: *const Types.Pointer, range: defines.Range) Error!void {
+    for (0..range.len()) |index| {
+        const item = try self.typecheckExpression(ast.extra[range.at(@intCast(index))], arr.child);
+
+        if (self.suitable(arr.child, item)) {
+            continue;
+        }
+
+        self.report(
+            "Mismatching element types in slice initialization."
+            ++ " Expected '{s}', received '{s}' (at index {d})", .{
+            try self.typeName(self.arena.allocator(), arr.child),
+            try self.typeName(self.arena.allocator(), item),
+            index,
         });
         return Error.TypeMismatch;
     }
