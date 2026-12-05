@@ -21,7 +21,7 @@ const files = [_]struct{ []const u8, []const u8 }{
 
 var ctx: *common.CompilerContext = undefined;
 
-pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.CompilerContext) Error!void {
+pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.CompilerContext) Error![:0]u8 {
     ctx = context;
     try createStdIncludes(outDir, context.io);
 
@@ -144,6 +144,8 @@ pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.Compi
         report("Failed to link sources.");
         return Error.BackendError;
     }
+
+    return output;
 }
 
 fn createStdIncludes(dir: Dir, io: std.Io) Error!void {

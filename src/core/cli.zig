@@ -62,6 +62,8 @@ const flags = std.StaticStringMap(Flag).initComptime(&(.{
     .{ "--supress-warnings", .Flag },
     .{ "-s", .Flag },
 
+    .{ "--run", .Flag },
+
     .{ "--no-comptime", .Flag },
 
 } ++ if (common.debug.isDebug) .{

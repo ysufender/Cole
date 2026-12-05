@@ -46,6 +46,7 @@ pub fn main(init: std.process.Init) void {
                 ++ " to a stack overflow in the compile-time callstack. Please report this to the"
                 ++ " author(s), along with a stack trace.", .{ }
             ),
+            Error.RunError => common.log.err("An error occured during the invokation of the binary.", .{}),
             Error.Terminate => break :blk,
             else => { }, 
         }
@@ -151,17 +152,34 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
         return;
     }
 
-    switch (context.settings.buildInfo.backend) {
+    const output = output: switch (context.settings.buildInfo.backend) {
         .C => {
             try loweredIR.codegen(&context, &cOut);
-            try backend.C.compile(cOut, allocator, &context);
+            break :output try backend.C.compile(cOut, allocator, &context);
         },
         .QBE => {
             var jairBuilder = try backend.QBE.JAIR.Builder.fromJIR(loweredIR.base(), allocator, &typechecker);
             var jair = try jairBuilder.build();
             try jair.codegen(&context, &cOut, allocator);
-            try backend.QBE.compile(cOut, allocator, &context);
+            break :output try backend.QBE.compile(cOut, allocator, &context);
         }
+    };
+
+    if (context.settings.hasFlag("--run")) {
+        const res = std.process.run(allocator, context.io, .{
+            .argv = &.{ output },
+        }) catch return Error.RunError;
+
+        var wbuf = std.mem.zeroes([512]u8);
+        const stdout = std.Io.File.stdout();
+        var writer = stdout.writer(context.io, &wbuf);
+        writer.interface.writeAll(res.stdout) catch return Error.IOError;
+        writer.flush() catch return Error.IOError;
+
+        const stderr = std.Io.File.stderr();
+        writer = stderr.writer(context.io, &wbuf);
+        writer.interface.writeAll(res.stderr) catch return Error.IOError;
+        writer.flush() catch return Error.IOError;
     }
 }
 

@@ -19,8 +19,12 @@ pub let MemoryStream = struct {
     pub let istream = fn (self: *mut MemoryStream) -> Stream::Input {
         return (cast(self), read, readline, readbuffer, exhaust, iseek, tell, close);
     };
-
-    pub let write = fn (ctx: *mut void, ch: u8) -> Stream::Result {
+    
+    pub let slice = fn (self: *MemoryStream) -> []u8 {
+        return self.buffer[0..self.windex];
+    };
+    
+    let write = fn (ctx: *mut void, ch: u8) -> Stream::Result {
         let self: *mut MemoryStream = cast(ctx);
 
         if self.windex >= self.buffer.len {
@@ -33,12 +37,12 @@ pub let MemoryStream = struct {
         return @Ok;
     };
 
-    pub let writeline = fn (ctx: *mut void, buffer: []u8) -> Stream::Result {
+    let writeline = fn (ctx: *mut void, buffer: []u8) -> Stream::Result {
         _ = writebuffer(ctx, buffer);
         return write(ctx, '\n');
     };
 
-    pub let writebuffer = fn (ctx: *mut void, buffer: []u8) -> Stream::Result {
+    let writebuffer = fn (ctx: *mut void, buffer: []u8) -> Stream::Result {
         let self: *mut MemoryStream = cast(ctx);
 
         for buffer, |ch| {
@@ -53,7 +57,7 @@ pub let MemoryStream = struct {
         return @Ok;
     };
 
-    pub let oseek = fn (ctx: *mut void, off: u32, base: Stream::Base) -> Stream::Result {
+    let oseek = fn (ctx: *mut void, off: u32, base: Stream::Base) -> Stream::Result {
         let self: *mut MemoryStream = cast(ctx);
 
         switch base {
@@ -83,10 +87,10 @@ pub let MemoryStream = struct {
         return @Ok;
     };
 
-    pub let close = fn (ctx: *mut void) -> Stream::Result { return @Ok; };
-    pub let flush = fn (ctx: *mut void) -> Stream::Result { return @Ok; };
+    let close = fn (ctx: *mut void) -> Stream::Result { return @Ok; };
+    let flush = fn (ctx: *mut void) -> Stream::Result { return @Ok; };
 
-    pub let read = fn (ctx: *mut void) -> Stream::Input::ReadResult {
+    let read = fn (ctx: *mut void) -> Stream::Input::ReadResult {
         let self: *mut MemoryStream = cast(ctx);
 
         if self.rindex >= self.buffer.len {
@@ -98,7 +102,7 @@ pub let MemoryStream = struct {
         return (@Ok, ch);
     };
 
-    pub let readline = fn (ctx: *mut void, gpa: Allocator::Allocator) -> Stream::Input::ReadLineResult {
+    let readline = fn (ctx: *mut void, gpa: Allocator::Allocator) -> Stream::Input::ReadLineResult {
         let self: *mut MemoryStream = cast(ctx);
 
         let start = self.rindex;
@@ -122,7 +126,7 @@ pub let MemoryStream = struct {
         unreachable();
     };
 
-    pub let readbuffer = fn (ctx: *mut void, buffer: []mut u8) -> Stream::Input::ReadLineResult {
+    let readbuffer = fn (ctx: *mut void, buffer: []mut u8) -> Stream::Input::ReadLineResult {
         let self: *mut MemoryStream = cast(ctx);
 
         for 0..buffer.len, |i| {
@@ -136,7 +140,7 @@ pub let MemoryStream = struct {
         return (@Ok, buffer);
     };
 
-    pub let exhaust = fn (ctx: *mut void, gpa: Allocator::Allocator) -> Stream::Input::ReadLineResult {
+    let exhaust = fn (ctx: *mut void, gpa: Allocator::Allocator) -> Stream::Input::ReadLineResult {
         let self: *mut MemoryStream = cast(ctx);
 
         switch Allocator::Allocator::alloc(u8)(gpa, self.buffer.len) {
@@ -150,7 +154,7 @@ pub let MemoryStream = struct {
         unreachable();
     };
 
-    pub let iseek = fn (ctx: *mut void, off: u32, base: Stream::Base) -> Stream::Result {
+    let iseek = fn (ctx: *mut void, off: u32, base: Stream::Base) -> Stream::Result {
         let self: *mut MemoryStream = cast(ctx);
 
         switch base {
@@ -180,7 +184,7 @@ pub let MemoryStream = struct {
         return @Ok;
     };
 
-    pub let tell = fn (ctx: *mut void) -> i32 {
+    let tell = fn (ctx: *mut void) -> i32 {
         let self: *mut MemoryStream = cast(ctx);
         return unsafeCast(self.rindex);
     };
