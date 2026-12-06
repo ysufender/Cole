@@ -124,7 +124,7 @@ let Action = union(enum) {
                 _ = stdout.writebuffer(res.stdout);
                 res.deinit(gpa);
 
-                if res.exitCode != 0 {
+                if res.exitCode > 0 {
                     return (@Some, "Error during command execution.");
                 }
             }

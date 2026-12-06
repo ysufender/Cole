@@ -111,9 +111,9 @@ pub fn attemptEval(self: *Folder, exprPtr: defines.ExpressionPtr, maybeExpected:
 
     const prev = self.typechecker.setFlag(.AttemptingEval, true);
     defer _ = self.typechecker.setFlag(.AttemptingEval, prev);
-    const cacheable = !(self.getFlag(.InComptimeCall) or self.getFlag(.Volatile) or self.getFlag(.StaticPass));
+    const cacheable = !(self.getFlag(.Volatile) or self.getFlag(.StaticPass));
 
-    const key: FolderCacheKey = (@as(u128, self.typechecker.currentFile) << 64) | (@as(u128, exprPtr) << 32) | self.instKey();
+    const key = self.prepareKey(self.typechecker.currentFile, exprPtr, self.instKey(), false);
 
     if (cacheable) if (self.cache.get(key)) |cached| switch (cached) {
         .Err => return null,
@@ -133,7 +133,7 @@ pub fn eval(self: *Folder, exprPtr: defines.ExpressionPtr, maybeExpected: ?TypeI
     const typechecker = self.typechecker;
     const file = typechecker.currentFile;
 
-    const key: FolderCacheKey = (@as(u128, file) << 64) | (@as(u128, exprPtr) << 32) | self.instKey();
+    const key = self.prepareKey(file, exprPtr, self.instKey(), false);
 
     const ast = typechecker.context.getAST(file);
     const expr = ast.expressions.get(exprPtr);
@@ -395,6 +395,8 @@ pub fn determineComptimeReturnTypeDirect(
     func: JIR.Function,
     args: []const Comptime.Value.Ptr,
 ) Error!TypeID {
+    var arguments: [64]Comptime.Value = undefined;
+
     const prev = self.setFlag(.ComptimeBanned, false);
     defer _ = self.setFlag(.ComptimeBanned, prev);
 
@@ -416,6 +418,7 @@ pub fn determineComptimeReturnTypeDirect(
             arg,
             args[i],
         ) catch return Error.AllocatorFailure;
+        arguments[i] = self.getValue(args[i]);
     }
 
     const prevs = self.typechecker.currentFile;
@@ -436,6 +439,17 @@ pub fn determineComptimeReturnTypeDirect(
         else null;
     defer self.currentInstantiation = prevInst;
 
+    const key = Comptime.Executer.ExecutionKey{
+        .function =
+            if (self.typechecker.folder.captures.contains(func.scope)) func.scope
+            else (@as(u64, 1) << 63) | (@as(u64, func.source) << 32) | func.expr,
+        .args = arguments[0..args.len],
+    };
+
+    const prevk = self.typechecker.executer.lastKey;
+    self.typechecker.executer.lastKey = Comptime.Executer.KeyContext.hash(undefined, key);
+    defer self.typechecker.executer.lastKey = prevk;
+
     return self.getValue(try self.expectType(returnExpr)).Type;
 }
 
@@ -446,6 +460,8 @@ pub fn determineComptimeReturnType(
     args: []const defines.ExpressionPtr,
     argTypes: []const TypeID,
 ) Error!TypeID {
+    var arguments: [64]Comptime.Value = undefined;
+
     const prev = self.setFlag(.ComptimeBanned, false);
     defer _ = self.setFlag(.ComptimeBanned, prev);
 
@@ -465,11 +481,13 @@ pub fn determineComptimeReturnType(
     var top = self.typechecker.executer.stack.peek();
 
     for (func.args, 0..) |arg, i| {
+        const v = try self.eval(args[i], argTypes[i]);
         top.variables.putNoClobber(
             self.typechecker.executer.arena.allocator(),
             arg,
-            try self.eval(args[i], argTypes[i]),
+            v,
         ) catch return Error.AllocatorFailure;
+        arguments[i] = self.getValue(v);
     }
 
     const prevs = self.typechecker.currentFile;
@@ -489,6 +507,17 @@ pub fn determineComptimeReturnType(
         if (self.captures.contains(func.scope)) func.scope
         else null;
     defer self.currentInstantiation = prevInst;
+
+    const key = Comptime.Executer.ExecutionKey{
+        .function =
+            if (self.typechecker.folder.captures.contains(func.scope)) func.scope
+            else (@as(u64, 1) << 63) | (@as(u64, func.source) << 32) | func.expr,
+        .args = arguments[0..args.len],
+    };
+
+    const prevk = self.typechecker.executer.lastKey;
+    self.typechecker.executer.lastKey = Comptime.Executer.KeyContext.hash(undefined, key);
+    defer self.typechecker.executer.lastKey = prevk;
 
     return self.getValue(try self.expectType(returnExpr)).Type;
 }
@@ -1151,9 +1180,9 @@ pub fn evalDecl(self: *Folder, declPtr: defines.DeclPtr, maybeExpected: ?TypeID)
     }
     else if (self.declCache.get((@as(u64, declPtr) << 32) | self.instKey())) |v| {
         if ((!self.getFlag(.InComptimeCall) or decl.kind == .Capture)) {
-             return v;
-         }
-
+            if (decl.kind == .Capture) _ = self.setFlag(.Volatile, true);
+            return v;
+        }
     }
 
     if (!self.getFlag(.InComptimeCall) and (decl.kind == .Parameter or (decl.kind == .Variable and !decl.topLevel)))
@@ -1239,6 +1268,7 @@ pub fn evalDecl(self: *Folder, declPtr: defines.DeclPtr, maybeExpected: ?TypeID)
         .Capture =>
             if (self.getFlag(.InComptimeCall) or self.getFlag(.StaticPass)) {
                 if (self.typechecker.executer.getVar(key)) |v| {
+                    _ = self.setFlag(.Volatile, true);
                     return v;
                 }
                 else {
@@ -1264,6 +1294,7 @@ pub fn evalDecl(self: *Folder, declPtr: defines.DeclPtr, maybeExpected: ?TypeID)
                         self.declCache.put(self.arena.allocator(), (@as(u64, declPtr) << 32) | self.instKey(), v)
                             catch return Error.AllocatorFailure;
                     }
+                    else _ = self.setFlag(.Volatile, true);
                     return v;
                 }
                 else {
@@ -1554,7 +1585,7 @@ fn sharedTypeKey(self: *Folder, expr: defines.ExpressionPtr) ?FolderCacheKey {
         return null;
     }
 
-    return (@as(u128, file) << 64) | (@as(u128, expr) << 32);
+    return self.prepareKey(file, expr, 0, true);
 }
 
 fn evalEnumType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Value.Ptr {
@@ -1665,7 +1696,7 @@ fn evalEnumType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Value
 
     self.cache.put(
         self.arena.allocator(),
-        (@as(u128, self.typechecker.currentFile) << 64) | (@as(u128, expr) << 32) | res,
+        self.prepareKey(self.typechecker.currentFile, expr, res, false),
         .{ .Ok = res },
     ) catch return Error.AllocatorFailure;
     
@@ -1775,7 +1806,7 @@ fn evalStructType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Val
 
     self.cache.put(
         self.arena.allocator(),
-        (@as(u128, self.typechecker.currentFile) << 64) | (@as(u128, expr) << 32) | res,
+        self.prepareKey(self.typechecker.currentFile, expr, res, false),
         .{ .Ok = res },
     ) catch return Error.AllocatorFailure;
     
@@ -1947,7 +1978,7 @@ fn evalUnionType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Valu
 
     self.cache.put(
         self.arena.allocator(),
-        (@as(u128, self.typechecker.currentFile) << 64) | (@as(u128, expr) << 32) | res,
+        self.prepareKey(self.typechecker.currentFile, expr, res, false),
         .{ .Ok = res },
     ) catch return Error.AllocatorFailure;
 
@@ -3665,7 +3696,8 @@ pub fn constructUndefined(self: *Folder, valueType: TypeID) Error!Comptime.Value
                 catch return Error.AllocatorFailure;
 
             for (start..start + arr.len) |ptr| {
-                self.memory.items[ptr] = self.getValue(try self.constructUndefined(arr.child));
+                const v = self.getValue(try self.constructUndefined(arr.child));
+                self.memory.items[ptr] = v;
             }
 
             break :res self.appendValue(.{
@@ -3682,7 +3714,8 @@ pub fn constructUndefined(self: *Folder, valueType: TypeID) Error!Comptime.Value
                 catch return Error.AllocatorFailure;
 
             for (start..start + str.fields.len) |ptr| {
-                self.memory.items[ptr] = self.getValue(try self.constructUndefined(str.fields[ptr - start].valueType));
+                const v = self.getValue(try self.constructUndefined(str.fields[ptr - start].valueType));
+                self.memory.items[ptr] = v;
             }
 
             break :res self.appendValue(.{
@@ -3764,7 +3797,20 @@ fn handleScopeDecls(
             const declPtr = self.typechecker.symbols.lookup.get(.{
                 .scope = scope,
                 .name = symbolName,
-            }) orelse return common.debug.ShouldBeImpossible(undefined, @src());
+            }) orelse renamed: {
+                const owner = self.scopeTypes.get(scope)
+                    orelse return common.debug.ShouldBeImpossible(undefined, @src());
+                const ownerName = self.typechecker.builder.getInternedString(switch (self.typechecker.typeTable.get(owner)) {
+                    .Struct => |s| s.name,
+                    .Union => |u| u.name,
+                    .Enum => |e| e.name,
+                    else => return common.debug.ShouldBeImpossible(undefined, @src()),
+                });
+                const key = std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{ ownerName, symbolName })
+                    catch return Error.AllocatorFailure;
+                break :renamed self.typechecker.symbols.lookup.get(.{ .scope = scope, .name = key })
+                    orelse return common.debug.ShouldBeImpossible(undefined, @src());
+            };
             const decl = self.typechecker.symbols.getDecl(declPtr);
 
             const newDecl = try self.typechecker.symbols.declarations.addOne(self.typechecker.arena.allocator());
@@ -4222,7 +4268,7 @@ fn buildEnumFieldSlice(self: *Folder, fields: []const types.EnumField) Error!Com
 }
 
 fn cacheValue(self: *Folder, ptr: FolderCacheKey, val: Comptime.Value.Ptr) Error!void {
-    if (self.getFlag(.InComptimeCall) or self.getFlag(.Volatile) or self.getFlag(.StaticPass)) {
+    if (self.getFlag(.Volatile) or self.getFlag(.StaticPass)) {
         return;
     }
 
@@ -4272,6 +4318,17 @@ pub fn dumpMem(self: *const Folder) void {
             });
         }
     }
+}
+
+fn prepareKey(self: *const Folder, file: defines.FilePtr, exprPtr: defines.ExpressionPtr, key: u32, shared: bool) u128 {
+    const tmp = if (shared) 0 else self.typechecker.executer.lastKey;
+
+    var hasher = std.hash.Fnv1a_128.init();
+    hasher.update(std.mem.asBytes(&file));
+    hasher.update(std.mem.asBytes(&exprPtr));
+    hasher.update(std.mem.asBytes(&key));
+    hasher.update(std.mem.asBytes(&tmp));
+    return hasher.final();
 }
 
 pub const Builtin = struct {
