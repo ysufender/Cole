@@ -3138,9 +3138,17 @@ pub fn constructFromList(self: *Folder, typeID: TypeID, _range: defines.Range) E
             return self.constructArrayFromList(typeID, arr.child, range);
         },
 
-        .Pointer => |ptr|
-            if (ptr.size == .Slice) self.constructSliceFromList(typeID, ptr.child, range)
-            else self.eval(ast.extra[range.at(0)], typeID),
+        .Pointer => |ptr| if (ptr.size == .Slice) slice: {
+            if (range.len() == 1) {
+                const single = ast.extra[range.at(0)];
+
+                if (self.typechecker.singleItemConverts(single, typeID)) {
+                    break :slice self.expectDefined(single, typeID);
+                }
+            }
+
+            break :slice self.constructSliceFromList(typeID, ptr.child, range);
+        } else self.eval(ast.extra[range.at(0)], typeID),
 
         .Type => {
             return self.evalNewTuple(range);
