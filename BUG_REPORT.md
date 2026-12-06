@@ -1,3 +1,31 @@
+## $open -- Comptime Performance Issues -- #70 -- @ysufender --
+
+Comptime execution has insanely bad performance.
+
+### Reproduction --
+
+<pre><code>
+import std::io::console as Console;
+import std::debug;
+
+let main = fn (args: [][]u8) -> i32 {
+&emsp;let a: mut [][]u8 = ("Hello", "World");
+&emsp;std::debug::print("Hello %", ([][]u8))((a));
+&emsp;std::debug::print("Dello %", ([][]u8))((a));
+&emsp;std::debug::print("Jello %", ([][]u8))((a));
+&emsp;std::debug::print("Mello %", ([][]u8))((a));
+&emsp;return 0;
+};
+</code></pre>
+
+### Expected --
+
+Fast compilation times.
+
+### Received --
+
+More than 5 seconds spent.
+
 ## $open -- Panic Handlers -- #69 -- @ysufender --
 
 Builds are missing panic handlers, including the unreachable calls.
