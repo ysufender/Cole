@@ -13,16 +13,18 @@ const Prepass = @import("parser/prepass.zig");
 const Resolver = @import("typechecker/resolver.zig");
 const Typechecker = @import("typechecker/typechecker.zig");
 
-pub var start: std.Io.Timestamp = undefined;
-
 pub fn main(init: std.process.Init) void {
     if (@sizeOf(usize) != @sizeOf(u64)) {
         @compileError("Cole can't target architectures where usize != u64.");
     }
 
-    start = std.Io.Clock.now(.real, init.io);
     MainProcInit = init;
 
+    const thread = std.Thread.spawn(.{ .stack_size = 1 << 30 }, hiddenMain, .{init}) catch return hiddenMain(init);
+    thread.join();
+}
+
+fn hiddenMain(init: std.process.Init) void {
     innerMain(
         // std.heap.c_allocator,
         // init.gpa,
@@ -64,11 +66,6 @@ pub fn main(init: std.process.Init) void {
             @errorName(err)
         });
     };
-
-    //common.log.info("Compilation took {d} milliseconds.", .{
-    //    start.durationTo(std.Io.Clock.now(.real, init.io)).toMilliseconds(),
-    //});
-    //common.log.info("Success.", .{});
 }
 
 fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.CompilerError!void {

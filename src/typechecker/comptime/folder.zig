@@ -35,7 +35,7 @@ pub const FolderCacheValue = union(enum) {
 
 const Cache = collections.HashMap(FolderCacheKey, FolderCacheValue);
 
-const DeclCache = collections.HashMap(defines.DeclPtr, Comptime.Value.Ptr);
+const DeclCache = collections.HashMap(u64, Comptime.Value.Ptr);
 const Memory = std.ArrayList(Comptime.Value);
 
 pub const BuiltinEntry = struct {
@@ -249,7 +249,7 @@ fn evalFunction(self: *Folder, exprPtr: defines.ExpressionPtr, extraPtr: defines
     const oldScope = self.typechecker.symbols.resolutionMap.get(toKey(.{
         .file = self.typechecker.currentFile,
         .expr = exprPtr,
-    })).?;
+    }, 0)).?;
 
     const scope = self.typechecker.symbols.scopes.addOne(self.typechecker.arena.allocator())
         catch return Error.AllocatorFailure;
@@ -601,7 +601,7 @@ pub fn evalDot(self: *Folder, extraPtr: defines.OpaquePtr, expr: defines.Express
     if (self.typechecker.symbols.resolutionMap.get(toKey(.{
         .file = self.typechecker.currentFile,
         .expr = expr,
-    }))) |decl| {
+    }, 0))) |decl| {
         const prevInst = self.currentInstantiation;
         self.currentInstantiation = self.typechecker.symbols.getDecl(decl).scope;
         defer self.currentInstantiation = prevInst;
@@ -974,7 +974,7 @@ fn evalSwitchExpression(self: *Folder, extraPtr: defines.OpaquePtr, maybeExpecte
                         .expr = firstCapture,
                     });
                     
-                    self.declCache.put(self.arena.allocator(), capture, varToSwitchOn)
+                    self.declCache.put(self.arena.allocator(), (@as(u64, capture) << 32) | self.instKey(), varToSwitchOn)
                         catch return Error.AllocatorFailure;
                 }
 
@@ -999,7 +999,7 @@ fn evalSwitchExpression(self: *Folder, extraPtr: defines.OpaquePtr, maybeExpecte
 
                 var boundCapture: ?defines.DeclPtr = null;
                 defer if (boundCapture) |bound| {
-                    _ = self.declCache.remove(bound);
+                    _ = self.declCache.remove((@as(u64, bound) << 32) | self.instKey());
                 };
 
                 const fieldPtr = try self.expectDefined(fieldExprPtr, self.typechecker.typeTable.get(uni.Type).Union.tag);
@@ -1021,7 +1021,7 @@ fn evalSwitchExpression(self: *Folder, extraPtr: defines.OpaquePtr, maybeExpecte
                         .expr = firstCapture,
                     });
 
-                    self.declCache.put(self.arena.allocator(), capture, uni.Value)
+                    self.declCache.put(self.arena.allocator(), (@as(u64, capture) << 32) | self.instKey(), uni.Value)
                         catch return Error.AllocatorFailure;
                     boundCapture = capture;
                 }
@@ -1148,7 +1148,7 @@ pub fn evalDecl(self: *Folder, declPtr: defines.DeclPtr, maybeExpected: ?TypeID)
     if (self.capturedLocal(key, decl.scope)) |local| {
         return local;
     }
-    else if (self.declCache.get(declPtr)) |v| {
+    else if (self.declCache.get((@as(u64, declPtr) << 32) | self.instKey())) |v| {
         if ((!self.getFlag(.InComptimeCall) or decl.kind == .Capture)) {
              return v;
          }
@@ -1261,7 +1261,7 @@ pub fn evalDecl(self: *Folder, declPtr: defines.DeclPtr, maybeExpected: ?TypeID)
 
                 if (self.typechecker.executer.getVar(key)) |v| {
                     if (self.typechecker.typeTable.get(paramType).isComptime(&self.typechecker.typeTable.slice())) {
-                        self.declCache.put(self.arena.allocator(), declPtr, v)
+                        self.declCache.put(self.arena.allocator(), (@as(u64, declPtr) << 32) | self.instKey(), v)
                             catch return Error.AllocatorFailure;
                     }
                     return v;
@@ -1544,7 +1544,7 @@ fn evalFuncType(self: *Folder, exprPtr: defines.ExpressionPtr, extraPtr: defines
 
 fn sharedTypeKey(self: *Folder, expr: defines.ExpressionPtr) ?FolderCacheKey {
     const file = self.typechecker.currentFile;
-    const scope = self.typechecker.symbols.resolutionMap.get(toKey(.{ .file = file, .expr = expr })).?;
+    const scope = self.typechecker.symbols.resolutionMap.get(toKey(.{ .file = file, .expr = expr }, 0)).?;
 
     if (self.needsOwnScope(scope)) {
         return null;
@@ -1621,7 +1621,7 @@ fn evalEnumType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Value
     const oldScope = self.typechecker.symbols.resolutionMap.get(toKey(.{
         .file = self.typechecker.currentFile,
         .expr = expr,
-    })).?;
+    }, 0)).?;
 
     const ownScope = self.getFlag(.InComptimeCall) and self.needsOwnScope(oldScope);
     if (ownScope) {
@@ -1721,7 +1721,7 @@ fn evalStructType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Val
     const oldScope = self.typechecker.symbols.resolutionMap.get(toKey(.{
         .file = self.typechecker.currentFile,
         .expr = expr,
-    })).?;
+    }, 0)).?;
 
     const ownScope = self.getFlag(.InComptimeCall) and self.needsOwnScope(oldScope);
     if (ownScope) {
@@ -1892,7 +1892,7 @@ fn evalUnionType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Valu
     const oldScope = self.typechecker.symbols.resolutionMap.get(toKey(.{
         .file = self.typechecker.currentFile,
         .expr = expr,
-    })).?;
+    }, 0)).?;
 
     const ownScope = self.getFlag(.InComptimeCall) and self.needsOwnScope(oldScope);
     if (ownScope) {
@@ -3262,7 +3262,7 @@ fn evalScoping(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Value.
     if (self.typechecker.symbols.resolutionMap.get(toKey(.{
         .file = self.typechecker.currentFile,
         .expr = expr,
-    }))) |decl| {
+    }, 0))) |decl| {
         return self.evalDecl(decl, null);
     }
 
@@ -3325,7 +3325,7 @@ pub fn evalCall(self: *Folder, extraPtr: defines.OpaquePtr, maybeExpected: ?Type
     if (self.typechecker.symbols.resolutionMap.get(toKey(.{
         .file = self.typechecker.currentFile,
         .expr = ast.extra[extraPtr], 
-    }))) |builtinPtr| blk: {
+    }, 0))) |builtinPtr| blk: {
         const decl = self.typechecker.symbols.declarations.get(builtinPtr);
 
         if (decl.kind != .Builtin) {
@@ -4151,7 +4151,7 @@ fn cacheDecl(self: *Folder, key: defines.DeclPtr, val: Comptime.Value.Ptr) Error
     }
 
     if (!self.getFlag(.InComptimeCall)) {
-        self.declCache.put(self.arena.allocator(), key, val)
+        self.declCache.put(self.arena.allocator(), (@as(u64, key) << 32) | self.instKey(), val)
             catch return Error.AllocatorFailure;
     }
 }

@@ -21,7 +21,7 @@ let show = fn (m: Msg) -> void {
 };
 
 let main = fn (args: [][]u8) -> i32 {
-    show(Msg(@Text, "hello"));
+    show(Msg(@Text, #(@noComptime) "hello"));
     show(Msg(@Number, 42));
     show(Msg(@Nothing, ()));
     return 0;

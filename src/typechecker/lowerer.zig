@@ -427,17 +427,17 @@ fn @"switch"(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
                     switch (val) {
                         .Union => |uni|
                             if (uni.Tag == caseValue) {
-                                self.typechecker.folder.declCache.put(self.typechecker.folder.arena.allocator(), captureDeclPtr, uni.Value)
+                                self.typechecker.folder.declCache.put(self.typechecker.folder.arena.allocator(), (@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey(), uni.Value)
                                     catch return Error.AllocatorFailure;
-                                defer _ = self.typechecker.folder.declCache.remove(captureDeclPtr);
+                                defer _ = self.typechecker.folder.declCache.remove((@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey());
                                 return try self.statement(bodyPtr);
                             },
 
                         .Enum => |enm|
                             if (enm.Value == caseValue) {
-                                self.typechecker.folder.declCache.put(self.typechecker.folder.arena.allocator(), captureDeclPtr, maybeComptimeEnumOrUnionPtr.?)
+                                self.typechecker.folder.declCache.put(self.typechecker.folder.arena.allocator(), (@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey(), maybeComptimeEnumOrUnionPtr.?)
                                     catch return Error.AllocatorFailure;
-                                defer _ = self.typechecker.folder.declCache.remove(captureDeclPtr);
+                                defer _ = self.typechecker.folder.declCache.remove((@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey());
                                 return try self.statement(bodyPtr);
                             },
 
@@ -979,9 +979,9 @@ fn inlineForLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser
                 else @intCast(dataPtr + k);
         };
 
-        self.typechecker.folder.declCache.put(self.typechecker.folder.arena.allocator(), captureDeclPtr, captureValue)
+        self.typechecker.folder.declCache.put(self.typechecker.folder.arena.allocator(), (@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey(), captureValue)
             catch return Error.AllocatorFailure;
-        defer _ = self.typechecker.folder.declCache.remove(captureDeclPtr);
+        defer _ = self.typechecker.folder.declCache.remove((@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey());
 
         {
             const prevl = self.typechecker.setFlag(.InLoop, true);
@@ -1321,7 +1321,7 @@ fn scoping(self: *Lowerer, _extraPtr: defines.OpaquePtr, exprPtr: defines.Expres
         if (self.typechecker.symbols.resolutionMap.get(toKey(.{
             .expr = lhs,
             .file = ast.tokens,
-        }))) |decl| {
+        }, 0))) |decl| {
             const declType = try self.typechecker.typecheckDecl(decl, null);
             if (declType == comptime Comptime.Folder.Builtin.Type("type")) {
                 const prevc = self.typechecker.folder.setFlag(.ComptimeBanned, false);
@@ -1600,7 +1600,7 @@ fn call(self: *Lowerer, stmt: bool, exprPtr: defines.ExpressionPtr, extraPtr: de
         if (self.typechecker.symbols.resolutionMap.get(toKey(.{
             .file = self.typechecker.currentFile,
             .expr = func,
-        }))) |builtinPtr| {
+        }, 0))) |builtinPtr| {
             const decl = self.typechecker.symbols.declarations.get(builtinPtr);
 
             if (decl.kind != .Builtin) {

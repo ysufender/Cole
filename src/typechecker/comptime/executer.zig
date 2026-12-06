@@ -153,6 +153,7 @@ arena: Arena,
 stack: Stack,
 depth: u32,
 cache: Cache,
+lastKey: u64,
 
 pub fn init(typechecker: *Typechecker, allocator: Allocator) Error!Executer {
     var cache = Cache.empty;
@@ -164,6 +165,7 @@ pub fn init(typechecker: *Typechecker, allocator: Allocator) Error!Executer {
         .typechecker = typechecker,
         .stack = .{},
         .depth = 0,
+        .lastKey = 0,
         .cache = cache,
     };
 }
@@ -183,6 +185,10 @@ pub fn executeCall(self: *Executer, func: JIR.Function, args: []const Comptime.V
             else (@as(u64, 1) << 63) | (@as(u64, func.source) << 32) | func.expr,
         .args = static.arguments[0..args.len],
     };
+
+    const prevk = self.lastKey;
+    self.lastKey = KeyContext.hash(undefined, key);
+    defer self.lastKey = prevk;
 
     if (self.cache.get(key)) |result| {
         switch (result) {

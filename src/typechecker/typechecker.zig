@@ -31,10 +31,10 @@ const toKey = Resolver.toKey;
 pub const TypeTable = MultiArrayList(TypeInfo);
 pub const TypeMap = std.HashMapUnmanaged(TypeInfo, TypeID, TypeInfoHasher, 75);
 pub const TypeNameMap = collections.HashMap(TypeID, defines.StringPtr);
-pub const MetadataMap = collections.HashMap(u64, []const Comptime.Value.Ptr);
+pub const MetadataMap = collections.HashMap(u128, []const Comptime.Value.Ptr);
 
 const DeclCache = collections.HashMap(defines.DeclPtr, TypecheckStatus);
-const ExprCache = collections.HashMap(u64, struct { TypeID, FlagMap });
+const ExprCache = collections.HashMap(u128, struct { TypeID, FlagMap });
 const AnonFuncList = collections.MultiArrayList(JIR.Function);
 const AnonQueue = collections.HashMap(defines.ScopePtr, void);
 const AnonTypeList = std.ArrayList(TypeID);
@@ -490,7 +490,7 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
                     try self.builder.modifyInternedString(func.name, self.builder.getInternedString(def.name));
                     func.name = def.name;
 
-                    self.folder.declCache.put(self.folder.arena.allocator(), rres, funcPtr)
+                    self.folder.declCache.put(self.folder.arena.allocator(), (@as(u64, rres) << 32) | self.folder.instKey(), funcPtr)
                         catch return Error.AllocatorFailure;
                 }
             }
@@ -849,16 +849,16 @@ fn typecheckSwitchStatementOnUnion(
             _ = try self.declareCapture(captureDecl, captureType);
 
             if (comptimeItem) |p| switch (self.folder.getValue(p)) {
-                .Union => |u| self.folder.declCache.put(self.folder.arena.allocator(), captureDecl, u.Value)
+                .Union => |u| self.folder.declCache.put(self.folder.arena.allocator(), (@as(u64, captureDecl) << 32) | self.folder.instKey(), u.Value)
                     catch return Error.AllocatorFailure,
                 else => {},
             };
         }
         defer if (hasCapture and comptimeItem != null) {
-            _ = self.folder.declCache.remove(self.symbols.findDecl(.{
+            _ = self.folder.declCache.remove((@as(u64, self.symbols.findDecl(.{
                 .file = self.currentFile,
                 .expr = ast.extra[case + 2],
-            }));
+            })) << 32) | self.folder.instKey());
         };
 
         const prevc = self.setFlag(.CoveredAllPaths, false);
@@ -1168,24 +1168,31 @@ pub fn typecheckExpression(self: *Typechecker, expressionPtr: defines.Expression
         .expr = expressionPtr,
     };
 
-    if (self.folder.currentInstantiation == null) {
-        if (self.exprCache.get(toKey(key))) |tuple| {
-            const attempting = self.getFlag(.AttemptingEval);
-            const inLoop = self.getFlag(.InLoop);
-            const inDefer = self.getFlag(.InDefer);
-            const lvalue = self.getFlag(.LValue);
-            const covered = self.getFlag(.CoveredAllPaths);
+    var hasher = std.hash.Fnv1a_64.init();
+    const instKey = self.folder.instKey();
+    hasher.update(std.mem.asBytes(&self.executer.lastKey));
+    hasher.update(std.mem.asBytes(&instKey));
+    const unique = hasher.final();
 
-            self.flags = tuple.@"1";
+    // const cacheKey: u128 = (@as(u128, key.file) << 64) | (@as(u128, key.expr) << 32) | self.folder.instKey();
+    const cacheKey = toKey(key, unique);
 
-            _ = self.setFlag(.AttemptingEval, attempting);
-            _ = self.setFlag(.InLoop, inLoop);
-            _ = self.setFlag(.InDefer, inDefer);
-            _ = self.setFlag(.LValue, lvalue);
-            _ = self.setFlag(.CoveredAllPaths, covered);
+    if (self.exprCache.get(cacheKey)) |tuple| {
+        const attempting = self.getFlag(.AttemptingEval);
+        const inLoop = self.getFlag(.InLoop);
+        const inDefer = self.getFlag(.InDefer);
+        const lvalue = self.getFlag(.LValue);
+        const covered = self.getFlag(.CoveredAllPaths);
 
-            return tuple.@"0";
-        }
+        self.flags = tuple.@"1";
+
+        _ = self.setFlag(.AttemptingEval, attempting);
+        _ = self.setFlag(.InLoop, inLoop);
+        _ = self.setFlag(.InDefer, inDefer);
+        _ = self.setFlag(.LValue, lvalue);
+        _ = self.setFlag(.CoveredAllPaths, covered);
+
+        return tuple.@"0";
     }
 
     const maybeExpected =
@@ -1250,10 +1257,8 @@ pub fn typecheckExpression(self: *Typechecker, expressionPtr: defines.Expression
         typeID = try self.coerce(expected orelse typeID, typeID);
     }
 
-    if (self.folder.currentInstantiation == null and !self.folder.getFlag(.InComptimeCall)) {
-        self.exprCache.put(self.arena.allocator(), toKey(key), .{typeID, self.flags})
-            catch return Error.AllocatorFailure;
-    }
+    self.exprCache.put(self.arena.allocator(), cacheKey, .{typeID, self.flags})
+        catch return Error.AllocatorFailure;
 
     return typeID;
 }
@@ -1654,7 +1659,7 @@ pub fn typecheckScoping(self: *Typechecker, expr: defines.ExpressionPtr) Error!T
     if (self.symbols.resolutionMap.get(toKey(.{
         .file = self.currentFile,
         .expr = expr,
-    }))) |decl| {
+    }, 0))) |decl| {
         if (self.folder.currentInstantiation == null) {
             return self.typecheckDecl(decl, null);
         }
@@ -1761,7 +1766,7 @@ pub fn discoverScopeDef(
     self.symbols.resolutionMap.put(self.arena.allocator(), toKey(.{
         .file = self.currentFile,
         .expr = expr,
-    }), decl) catch return Error.AllocatorFailure;
+    }, 0), decl) catch return Error.AllocatorFailure;
 
     const prevs = self.currentScope;
     self.currentScope = scope;
@@ -1845,7 +1850,7 @@ pub fn typecheckCall(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpec
     if (self.symbols.resolutionMap.get(toKey(.{
         .file = self.currentFile,
         .expr = ast.extra[extraPtr], 
-    }))) |builtinPtr| blk: {
+    }, 0))) |builtinPtr| blk: {
         const decl = self.symbols.declarations.get(builtinPtr);
 
         if (decl.kind != .Builtin) {
@@ -2815,7 +2820,7 @@ pub fn memberCallee(self: *Typechecker, callee: defines.ExpressionPtr) ?MemberCa
     const decl = self.symbols.resolutionMap.get(toKey(.{
         .file = self.currentFile,
         .expr = dot,
-    })) orelse return null;
+    }, 0)) orelse return null;
 
     const generic = self.isGenericMember(decl);
     if (generic != viaCall) return null;
@@ -3359,16 +3364,16 @@ fn typecheckSwitchOnUnion(
             _ = try self.declareCapture(captureDecl, captureType);
 
             if (comptimeItem) |p| switch (self.folder.getValue(p)) {
-                .Union => |u| self.folder.declCache.put(self.folder.arena.allocator(), captureDecl, u.Value)
+                .Union => |u| self.folder.declCache.put(self.folder.arena.allocator(), (@as(u64, captureDecl) << 32) | self.folder.instKey(), u.Value)
                     catch return Error.AllocatorFailure,
                 else => {},
             };
         }
         defer if (hasCapture and comptimeItem != null) {
-            _ = self.folder.declCache.remove(self.symbols.findDecl(.{
+            _ = self.folder.declCache.remove((@as(u64, self.symbols.findDecl(.{
                 .file = self.currentFile,
                 .expr = ast.extra[case + 2],
-            }));
+            })) << 32) | self.folder.instKey());
         };
 
         const prevc = self.setFlag(.CoveredAllPaths, false);
@@ -4706,7 +4711,7 @@ pub fn setMetadata(
     return self.metadata.put(self.arena.allocator(), toKey(.{
         .file = self.currentFile,
         .expr = element,
-    }), metadata) catch Error.AllocatorFailure;
+    }, 0), metadata) catch Error.AllocatorFailure;
 }
 
 pub fn getMetadata(
@@ -4716,7 +4721,7 @@ pub fn getMetadata(
     return self.metadata.get(toKey(.{
         .file = self.currentFile,
         .expr = value,
-    }));
+    }, 0));
 }
 
 
