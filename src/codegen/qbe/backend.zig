@@ -15,6 +15,8 @@ const QBE = @This();
 
 const files = [_]struct{ []const u8, []const u8 }{
     .{ "libtcc1.a",  @embedFile("../../res/vendor/tcc/libtcc1.a") },
+    .{ "bt-exe.o",  @embedFile("../../res/vendor/tcc/bt-exe.o") },
+    .{ "bt-log.o",  @embedFile("../../res/vendor/tcc/bt-log.o") },
 };
 
 var ctx: *common.CompilerContext = undefined;

@@ -4,6 +4,7 @@ import std::memory::allocator;
 import std::io::memorystream;
 import std::io::file as File;
 import std::meta::parse;
+import std::debug;
 import std::hash;
 import std::fmt;
 import std::io;
@@ -19,6 +20,8 @@ let MemoryStream = std::io::memorystream::MemoryStream;
 let StepMap = HashMap([]u8, Build::Step, std::hash::FNV1a64, 75);
 let StepAcc = HashMap([]u8, u8, std::hash::FNV1a64, 75);
 let StepList = ArrayList([]u8);
+
+let test = std::debug::print("Test %", (u32));
 
 pub let Project = union(enum) {
     Err: []u8,
@@ -156,10 +159,15 @@ let isModified = fn (gpa: Allocator, path: []u8) -> bool {
 
     std::fmt::write("build/.cache/%", ([]u8))((path), stream);
     let cachePath = memstr.&.slice();
-    let cacheFile = File::Input::open(gpa, cachePath, false).Ok;
-    let cacheStream = cacheFile.stream();
-    let cached = switch std::meta::parse::parse(File::Info)(gpa, cacheStream) { @Some -> |m| m, else -> current };
-    _ = cacheStream.close();
+
+    let cached: mut File::Info = (0);
+    switch File::Input::open(gpa, cachePath, false) {
+        @Ok -> |cacheFile| {
+            let cacheStream = cacheFile.stream();
+            cached = switch std::meta::parse::parse(File::Info)(gpa, cacheStream) { @Some -> |m| m, else -> current };
+        }
+        else -> { }
+    }
 
     if current.neq(cached) {
         return true;

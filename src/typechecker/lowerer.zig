@@ -1940,7 +1940,7 @@ fn cast(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!JIR.P
                     rDef,
                 }),
 
-                else => return common.debug.ShouldBeImpossible(undefined, @src()),
+            else => return common.debug.ShouldBeImpossible(undefined, @src()),
         },
         else => self.typechecker.builder.stmtExpr(try self.typechecker.builder.construct(ofType, &.{rIdent}), &.{
             rDef,

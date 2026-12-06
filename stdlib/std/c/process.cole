@@ -1,57 +1,175 @@
-code  if (isC) "
-#header_start
-    #include <stdlib.h>
-    #include <unistd.h>
-    #include <errno.h>
-#header_end
-" else "";
-
 import std::c::memory as Memory;
 import std::memory::allocator;
+import std::collections::arraylist;
+import std;
 
 let Allocator = std::memory::allocator::Allocator;
-
-let isC = buildInfo().backend == @C;
+let ArrayList = std::collections::arraylist::ArrayList;
+let OutputList = ArrayList(u8);
 
 pub let SpawnError = enum {
-    Ok,
-    Execv,
+    Pipe,
     Fork,
+    Read,
+    Wait,
     Alloc,
 };
 
-pub let exit = fn (exc: i32) -> noreturn {
-    code
-        if(isC) "exit(exc);"
-        else "call $exit(w %__param_exc)";
+pub let ProcessResult = struct {
+    stdout: []mut u8,
+    storage: []mut u8,
+    exitCode: i32,
+
+    pub let deinit = fn (self: ProcessResult, gpa: Allocator) -> void {
+        gpa.dealloc(u8)(self.storage);
+    };
 };
 
-pub let spawn = fn (path: []u8, argv: [][]u8, gpa: Allocator) -> SpawnError {
-    if buildInfo().backend != @C {
-        compileError("process spawn is only available in the C backend.");
+pub let SpawnResult = std::Result(ProcessResult, SpawnError);
+
+let releaseOutput = fn (output: *mut OutputList, gpa: Allocator) -> void {
+    if output.capacity != 0 {
+        output.deinit(gpa);
+    }
+};
+
+pub let spawn = fn (path: []u8, argv: [][]u8, gpa: Allocator) -> SpawnResult {
+    let outputInit = OutputList::init(gpa, 64);
+    if outputInit.tag == @None {
+        return (@Err, @Alloc);
+    }
+    let output: mut OutputList = outputInit.Some;
+
+    let stringsSize: mut u32 = path.len + 1;
+    for argv, |arg| {
+        stringsSize = stringsSize + arg.len + 1;
+    }
+
+    let stringsResult = gpa.alloc(c_char)(stringsSize);
+    if stringsResult.tag == @Err {
+        releaseOutput(output.&, gpa);
+        return (@Err, @Alloc);
+    }
+    let strings: mut []mut c_char = stringsResult.Ok;
+
+    let cargvResult = gpa.alloc([@c]c_char)(argv.len + 2);
+    if cargvResult.tag == @Err {
+        gpa.dealloc(c_char)(strings);
+        releaseOutput(output.&, gpa);
+        return (@Err, @Alloc);
+    }
+    let cargv: mut []mut [@c]c_char = cargvResult.Ok;
+
+    cargv[0] = unsafeCast(strings.ptr);
+    Memory::copy(c_char)(strings[0..path.len], unsafeCast(path));
+    strings[path.len] = '\0';
+
+    let offset: mut u32 = path.len + 1;
+    for 0..argv.len, |i| {
+        let arg = argv[i];
+        cargv[i + 1] = unsafeCast(strings[offset..strings.len].ptr);
+        Memory::copy(c_char)(strings[offset..offset + arg.len], unsafeCast(arg));
+        strings[offset + arg.len] = '\0';
+        offset = offset + arg.len + 1;
+    }
+    cargv[argv.len + 1] = undefined;
+
+    let pipefd: [2]mut c_int = #(@noComptime) undefined;
+    if pipe(pipefd.ptr) == -1 {
+        gpa.dealloc([@c]c_char)(cargv);
+        gpa.dealloc(c_char)(strings);
+        releaseOutput(output.&, gpa);
+        return (@Err, @Pipe);
     }
 
     let pid = fork();
+    if pid == -1 {
+        _ = close(pipefd[0]);
+        _ = close(pipefd[1]);
+        gpa.dealloc([@c]c_char)(cargv);
+        gpa.dealloc(c_char)(strings);
+        releaseOutput(output.&, gpa);
+        return (@Err, @Fork);
+    }
+
     if pid == 0 {
-        let _argv: mut [][@c]c_char = undefined;
-        switch gpa.alloc([@c]c_char)(argv.len) {
-            @Ok -> |mem| _argv = mem;
-            else -> return @Alloc;
+        _ = close(pipefd[0]);
+        if pipefd[1] != 1 {
+            if dup2(pipefd[1], 1) == -1 {
+                _exit(126);
+            }
+            _ = close(pipefd[1]);
         }
-
-        for 0..argv.len, |i| {
-            _argv[i] = argv[i].ptr;
-        }
-
-        if execv(path.ptr, _argv) == -1 {
-            return @Execv;
-        }
-    }
-    else if pid == -1 {
-        return @Fork;
+        _ = execvp(cargv[0], cargv);
+        _exit(127);
     }
 
-    return @Ok;
+    _ = close(pipefd[1]);
+
+    let buffer: [4096]mut u8 = #(@noComptime) undefined;
+    let readFailed: mut bool = false;
+    let allocFailed: mut bool = false;
+
+    while true {
+        let count = read(pipefd[0], buffer.ptr, cast(buffer.len));
+        if count == 0 {
+            break;
+        }
+        if count < 0 {
+            readFailed = true;
+            break;
+        }
+
+        if !allocFailed {
+            let amount: u32 = unsafeCast(count);
+            for 0..amount, |i| {
+                let appendResult = output.&.append(gpa, buffer[i]);
+                if appendResult.tag == @Err {
+                    allocFailed = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    _ = close(pipefd[0]);
+
+    let status: mut c_int = 0;
+    let waited = waitpid(pid, status.& , 0);
+
+    gpa.dealloc([@c]c_char)(cargv);
+    gpa.dealloc(c_char)(strings);
+
+    if waited == -1 {
+        releaseOutput(output.&, gpa);
+        return (@Err, @Wait);
+    }
+    if readFailed {
+        releaseOutput(output.&, gpa);
+        return (@Err, @Read);
+    }
+    if allocFailed {
+        releaseOutput(output.&, gpa);
+        return (@Err, @Alloc);
+    }
+
+    let storageResult = gpa.alloc(u8)(output.items.len + 1);
+    if storageResult.tag == @Err {
+        releaseOutput(output.&, gpa);
+        return (@Err, @Alloc);
+    }
+    let storage: mut []mut u8 = storageResult.Ok;
+    Memory::copy(u8)(storage[0..output.items.len], output.items);
+    storage[output.items.len] = 0;
+    let stdout = storage[0..output.items.len];
+    releaseOutput(output.&, gpa);
+
+    let exitCode: mut i32 = cast(128 + status % 128);
+    if status % 128 == 0 {
+        exitCode = cast((status / 256) % 256);
+    }
+
+    return (@Ok, (stdout, storage, exitCode));
 };
 
 pub let Self = fn () -> struct {
@@ -62,8 +180,17 @@ pub let Self = fn () -> struct {
 };
 
 let _Cole_implicit__executable_path: mut []u8 = #(@extern) undefined;
-let _Cole_implicit__commandline_args: mut [][]u8   = #(@extern) undefined;
+let _Cole_implicit__commandline_args: mut [][]u8 = #(@extern) undefined;
 
 let pid_t = c_int;
+
 let fork = #(@extern) fn () -> mut pid_t { };
-let execv = #(@extern) fn (path: mut [@c]c_char, argv: mut [@c][@c]c_char) -> mut c_int { };
+let pipe = #(@extern) fn (fds: mut [@c]c_int) -> mut c_int { };
+let close = #(@extern) fn (fd: c_int) -> mut c_int { };
+let dup2 = #(@extern) fn (oldfd: c_int, newfd: c_int) -> mut c_int { };
+let execvp = #(@extern) fn (path: mut [@c]c_char, argv: mut [@c][@c]c_char) -> mut c_int { };
+let read = #(@extern) fn (fd: c_int, buffer: mut [@c]u8, count: c_size) -> mut isize { };
+let waitpid = #(@extern) fn (pid: pid_t, status: mut [@c]c_int, options: c_int) -> mut pid_t { };
+let _exit = #(@extern) fn (c: c_int) -> noreturn { };
+pub let exit = #(@extern) fn (c: c_int) -> noreturn { };
+

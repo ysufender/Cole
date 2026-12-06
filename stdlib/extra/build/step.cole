@@ -1,5 +1,6 @@
 import std::collections::arraylist;
 import std::memory::allocator;
+import std::c::process;
 import std::fmt;
 import std::io;
 import std;
@@ -50,8 +51,8 @@ pub let Step = struct {
         return self;
     };
 
-    pub let command = fn (self: mut Step, act: []u8) -> mut Step {
-        _ = self.actions.&.append(self.gpa, (@Command, act));
+    pub let command = fn (self: mut Step, act: []u8, argv: [][]u8) -> mut Step {
+        _ = self.actions.&.append(self.gpa, (@Command, (act, argv)));
         return self;
     };
 
@@ -62,7 +63,7 @@ pub let Step = struct {
 
     pub let prebuild = fn (self: Step) -> std::Option([]u8) {
         for self.prebuildActions.items, |act| {
-            switch act.execute() {
+            switch act.execute(self.gpa) {
                 @Some -> |s| return (@Some, s);
                 else -> { }
             }
@@ -73,7 +74,7 @@ pub let Step = struct {
 
     pub let build = fn (self: Step) -> std::Option([]u8) {
         for self.actions.items, |act| {
-            switch act.execute() {
+            switch act.execute(self.gpa) {
                 @Some -> |s| return (@Some, s);
                 else -> { }
             }
@@ -90,21 +91,37 @@ let Options = struct {
 };
 
 let Action = union(enum) {
-    Command: []u8,
+    Command: struct {
+        file: []u8,
+        argv: [][]u8,
+    },
     Script: *fn () -> std::Option([]u8),
 
-    pub let execute = fn (self: Action) -> std::Option([]u8) {
+    pub let execute = fn (self: Action, gpa: Allocator) -> std::Option([]u8) {
         let err = switch self {
-            @Command -> |cmd| command(cmd),
+            @Command -> |cmd| command(cmd.file, cmd.argv, gpa),
             @Script -> |scr| scr(),
         };
 
         return err;
     };
 
-    let command = fn (cmd: []u8) -> std::Option([]u8) {
+    let command = fn (cmd: []u8, argv: [][]u8, gpa: Allocator) -> std::Option([]u8) {
         let stdout = std::io::StdOut();
-        std::fmt::print("> Executing command '%'", ([]u8))((cmd), stdout);
+        std::fmt::print("> Executing command '%' with arguments '%'", ([]u8, [][]u8))((cmd, argv), stdout);
+        switch std::c::process::spawn(cmd, argv, gpa) {
+            @Ok -> |res| {
+                _ = stdout.writebuffer(res.stdout);
+                res.deinit(gpa);
+            }
+            @Err -> |err| switch err {
+                @Pipe -> return (@Some, "Error during stdout piping.");
+                @Fork -> return (@Some, "Error during forking of process.");
+                @Alloc -> return (@Some, "Error during allocation.");
+                @Read -> return (@Some, "Error during stdout reading.");
+                @Wait -> return (@Some, "Error during process waiting.");
+            }
+        }
         return (@None, ());
     };
 };
