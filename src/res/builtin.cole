@@ -6,7 +6,6 @@ pub let Optimization = enum {
 };
 
 pub let Backend = enum {
-    C,
     QBE,
 };
 
@@ -38,8 +37,8 @@ pub let ColeInfo: struct {
 } = (
     "Cole",
     "A statically typed, ahead of time compiled language with powerful metaprogramming.",
-    "0.2.4",
-    0, 2, 4,
+    "0.3.0",
+    0, 3, 0,
     (
         "casimirknight <deep3700@outlook.com>",
         "Yusuf Ender Osmanoğlu <yusufenderosmanoglu@gmail.com>",

@@ -1,7 +1,10 @@
 import std::io::file::ifile as ifile;
 import std::io::file::ofile as ofile;
 import std::io::stream as Stream;
+import std::memory::allocator;
 import std::fmt;
+
+let Allocator = std::memory::allocator::Allocator;
 
 pub let Input = ifile::IFile;
 pub let Output = ofile::OFile;
@@ -12,6 +15,17 @@ pub let Info = struct {
     pub let neq = fn (self: Info, other: Info) -> bool {
         return other.modify != self.modify;
     };
+};
+
+pub let exists = fn (gpa: Allocator, path: []u8) -> bool {
+    switch Input::open(gpa, path, false) {
+        @Ok -> |f| {
+            _ = f.stream().close();
+            return true;
+        }
+        else -> return false;
+    }
+    unreachable();
 };
 
 pub let getInfo = fn (path: []u8) -> Info {

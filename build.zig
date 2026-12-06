@@ -19,15 +19,17 @@ var targets = [_]std.Target.Query{
     .{ .os_tag = .windows, .cpu_arch = .x86_64, .abi = .gnu },
     .{ .os_tag = .linux,   .cpu_arch = .x86_64, .abi = .gnu },
 };
+
 const Config = enum {
     debug,
     fast,
     safe,
 };
+
 const version = std.SemanticVersion{
     .major = 0,
-    .minor = 2,
-    .patch = 4,
+    .minor = 3,
+    .patch = 0,
 };
 
 var config: struct {

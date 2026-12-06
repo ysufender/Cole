@@ -3,18 +3,6 @@
  * For directories, the modification notification includes child files and directories (non-recursive).
  */
 
-code if (buildInfo().backend == @C) "
-#header_start
-#   include <stdio.h>
-#   include <time.h>
-#   ifdef COLE_UNIX
-#       include <sys/stat.h>
-#   else
-#       include <windows.h>
-#   endif
-#header_end
-" else "";
-
 import std::io::stream as Stream;
 import std::string as String;
 import std::memory::allocator as Allocator;

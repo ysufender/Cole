@@ -46,7 +46,8 @@ pub let breakpoint = fn () -> void {
 
 pub let canStackTrace = #(@comptime) fn () -> bool {
     let bi = buildInfo();
-    return bi.optimization == @Og and bi.backend == @C;
+    // @TODO Don't forget to change this when QBE has stack traces!
+    return bi.optimization == @Og and false;
 };
 
 let _Cole_implicit__stack_trace: mut builtin::StackTrace = #(@extern) undefined;

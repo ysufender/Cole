@@ -52,7 +52,17 @@ pub let Step = struct {
     };
 
     pub let command = fn (self: mut Step, act: []u8, argv: [][]u8) -> mut Step {
-        _ = self.actions.&.append(self.gpa, (@Command, (act, argv)));
+        let owned = self.gpa.alloc([]u8)(argv.len).Ok;
+
+        for 0..argv.len, |i| {
+            owned[i] = argv[i];
+        }
+
+        _ = self.actions.&.append(
+            self.gpa,
+            (@Command, (act, owned))
+        );
+
         return self;
     };
 
