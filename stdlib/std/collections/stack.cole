@@ -1,4 +1,5 @@
 import std::memory::allocator;
+import std;
 
 let Allocator = std::memory::allocator::Allocator;
 let Error = std::memory::allocator::Error;
@@ -21,7 +22,7 @@ pub let Stack = fn (T: type) -> type {
             }
 
             return switch gpa.alloc(T)(size) {
-                @Some -> |mem| (@Some, mem[0..0], size),
+                @Some -> |mem| (@Some, (mem[0..0], size)),
                 else -> (@None, ()),
             };
         };
@@ -86,10 +87,10 @@ pub let Stack = fn (T: type) -> type {
             return self.items.len == 0;
         };
 
-        pub fn peek(self: *mut Self) -> Opt(*mut T) {
+        pub let peek = fn (self: *mut Self) -> Opt(*mut T) {
             return
                 if (self.empty()) (@None, ())
-                else (Some, self.items[self.items.len - 1].&);
+                else (@Some, self.items[self.items.len - 1].&);
         };
 
         pub let revert = fn (self: *mut Self, index: u32) -> void {

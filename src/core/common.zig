@@ -157,5 +157,6 @@ pub const CompilerError = error {
     AlignOfOpaqueType,
     MissingAlignment,
     InvalidAlignment,
+    RunError,
     Terminate,
 };

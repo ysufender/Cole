@@ -40,6 +40,13 @@ pub const Type = union(enum) {
             size: u32,
             alignment: u32,
         },
+        Array: struct {
+            name: defines.StringPtr,
+            size: u32,
+            alignment: u32,
+            child: TypeID,
+            len: u32,
+        },
         Aggregate: struct {
             name: defines.StringPtr,
             size: u32,
@@ -70,6 +77,7 @@ pub const Constant = union(enum) {
         Cole: defines.StringPtr,
     },
     Function: defines.StringPtr,
+    Address: Constant.Ptr,
     Aggregate: struct {
         Type: TypeID,
         Init: []const Constant.Ptr,
@@ -177,6 +185,24 @@ pub fn codegen(self: *JAIR, context: *Context, qbeOut: *std.Io.Dir, allocator: s
                         opaqueType.size,
                     });
                 },
+                .Array => |array| {
+                    if (array.size == 0 or array.len == 0) continue;
+
+                    _ = std.mem.replace(
+                        u8,
+                        self.strings[array.name],
+                        "::",
+                        "__",
+                        @constCast(self.strings[array.name]),
+                    );
+
+                    try self.write(true, out, "type :{s} = align {d} {{ ", .{
+                        self.strings[array.name],
+                        array.alignment,
+                    });
+                    try self.aggregateTypeString(out, array.child);
+                    try self.write(false, out, " {d} }}\n", .{array.len});
+                },
                 .Union => |uni| {
                     if (uni.size == 0 or uni.fields.len == 0) continue;
 
@@ -268,9 +294,16 @@ pub fn codegen(self: *JAIR, context: *Context, qbeOut: *std.Io.Dir, allocator: s
                 },
             },
             .Aggregate => |agg| {
-                if (self.sizeOf(agg.Type) == 0) continue;
-
                 const al = self.alignOf(agg.Type);
+
+                if (self.sizeOf(agg.Type) == 0) {
+                    try self.write(true, out, "data $__const{d} = align {d} {{ b 0 }}\n", .{
+                        cptr,
+                        al,
+                    });
+
+                    continue;
+                }
 
                 try self.write(true, out, "data $__const{d} = align {d} {{ ", .{ cptr, al });
 
@@ -352,6 +385,12 @@ fn constant(self: *JAIR, out: *Writer, bare: bool, constPtr: Constant.Ptr) Error
             try self.write(false, out, "l {s}$__const{d}", .{
                 if (bare) "" else "copy ",
                 constPtr,
+            });
+        },
+        .Address => |target| {
+            try self.write(false, out, "l {s}$__const{d}", .{
+                if (bare) "" else "copy ",
+                target,
             });
         },
     }
@@ -739,7 +778,7 @@ fn construct(self: *JAIR, out: *Writer, node: *const Node) Error!u32 {
             for (args[0 .. len - 1]) |arg| _ = try self.generateExpr(out, arg);
             try self.storeTo(out, base, args[len - 1], null);
         },
-        .Opaque => {
+        .Opaque, .Array => {
             if (len == 0) return base;
             const stride = if (size % len == 0) size / len
                 else self.sizeOf(self.nodes.items(.type)[args[0]]);
@@ -1237,6 +1276,7 @@ fn alignOf(self: *const JAIR, typeID: TypeID) u32 {
         .Void => 1,
         .Custom => |c| switch (c) {
             .Opaque => |o| o.alignment,
+            .Array => |o| o.alignment,
             .Union => |o| o.alignment,
             .Aggregate => |o| o.alignment,
         },
@@ -1254,6 +1294,7 @@ fn sizeOf(self: *const JAIR, typeID: TypeID) u32 {
         .Void => 0,
         .Custom => |c| switch (c) {
             .Opaque => |o| o.size,
+            .Array => |o| o.size,
             .Union => |o| o.size,
             .Aggregate => |o| o.size,
         },
@@ -1267,7 +1308,7 @@ fn dataItems(self: *JAIR, out: *Writer, em: *DataEmitter, ptr: Constant.Ptr) Err
         .Byte => 1,
         .Half => 2,
         .Word, .Single => 4,
-        .Long, .Double, .Function, .String => 8,
+        .Long, .Double, .Function, .String, .Address => 8,
         .Aggregate => |a| self.alignOf(a.Type),
     };
 
@@ -1354,6 +1395,10 @@ fn dataItems(self: *JAIR, out: *Writer, em: *DataEmitter, ptr: Constant.Ptr) Err
                 break :blk 16;
             },
         },
+        .Address => |target| blk: {
+            try self.write(false, out, "l $__const{d}", .{target});
+            break :blk 8;
+        },
         .Aggregate => unreachable,
     };
 }
@@ -1368,10 +1413,19 @@ fn storeTo(self: *JAIR, out: *Writer, dst: u32, srcNode: Ptr, dstType: ?TypeID) 
     const isUnionStorage = switch (self.typeTable.get(ty)) {
         .Custom => |custom| switch (custom) {
             .Union => true,
-            .Opaque, .Aggregate => false,
+            .Opaque, .Array, .Aggregate => false,
         },
         else => false,
     };
+
+    const srcIsArray = switch (self.typeTable.get(srcType)) {
+        .Custom => |c| c == .Array,
+        else => false,
+    };
+    if (srcIsArray and self.isScalar(ty)) {
+        try self.write(true, out, "storel %__tmp{d}, %__tmp{d}\n", .{ src, dst });
+        return;
+    }
 
     if (self.isScalar(srcType) and (self.isScalar(ty) or isUnionStorage)) {
         const storeType = if (self.isScalar(ty)) ty else srcType;

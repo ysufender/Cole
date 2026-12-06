@@ -114,7 +114,7 @@ pub let Arena = struct {
                 }
             }
 
-            newNode[0] = (@Cons, largeChunk, self.usedChunks);
+            newNode[0] = (@Cons, (largeChunk, self.usedChunks));
             self.usedChunks = newNode[0].&;
 
             let lAlignedOffset = (0 + alignment - 1) & ~(alignment - 1);
@@ -136,7 +136,7 @@ pub let Arena = struct {
             }
         }
 
-        oldNode[0] = (@Cons, chunk.*, self.usedChunks);
+        oldNode[0] = (@Cons, (chunk.*, self.usedChunks));
         self.usedChunks = oldNode[0].&;
 
         chunk.capacity = self.defaultChunkSize;

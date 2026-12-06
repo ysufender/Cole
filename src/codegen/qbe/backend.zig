@@ -15,11 +15,13 @@ const QBE = @This();
 
 const files = [_]struct{ []const u8, []const u8 }{
     .{ "libtcc1.a",  @embedFile("../../res/vendor/tcc/libtcc1.a") },
+    .{ "bt-exe.o",  @embedFile("../../res/vendor/tcc/bt-exe.o") },
+    .{ "bt-log.o",  @embedFile("../../res/vendor/tcc/bt-log.o") },
 };
 
 var ctx: *common.CompilerContext = undefined;
 
-pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.CompilerContext) Error!void {
+pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.CompilerContext) Error![:0]u8 {
     ctx = context;
     try createStdIncludes(outDir, context.io);
 
@@ -122,6 +124,8 @@ pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.Compi
         report("Failed to link sources.");
         return Error.BackendError;
     }
+
+    return output;
 }
 
 fn report(comptime msg: []const u8) void {

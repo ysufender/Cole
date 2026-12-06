@@ -161,9 +161,9 @@ pub let loadStream = fn (allocator: Allocator, stream: Stream::Input) -> INI::Lo
                             return (@Err, ());
                         }
 
-                        let field = fieldToken.value;
+                        let f = fieldToken.value;
 
-                        value = (@Ref, section, field);
+                        value = (@Ref, (section, f));
                     }
                     else -> {
                         _ = Stream::Output::writebuffer(IO::StdErr(), "Expected value after '=', got: ");
@@ -188,7 +188,7 @@ pub let loadStream = fn (allocator: Allocator, stream: Stream::Input) -> INI::Lo
     }
 
     _ = Stream::Input::close(stream);
-    return (@Ok, allocator, SectionList::slice(list.&, allocator));
+    return (@Ok, (allocator, SectionList::slice(list.&, allocator)));
 };
 
 let PairList = struct {

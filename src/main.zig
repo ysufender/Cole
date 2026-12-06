@@ -13,16 +13,22 @@ const Prepass = @import("parser/prepass.zig");
 const Resolver = @import("typechecker/resolver.zig");
 const Typechecker = @import("typechecker/typechecker.zig");
 
-pub var start: std.Io.Timestamp = undefined;
+var exitCode: u8 = 0;
 
 pub fn main(init: std.process.Init) void {
     if (@sizeOf(usize) != @sizeOf(u64)) {
         @compileError("Cole can't target architectures where usize != u64.");
     }
 
-    start = std.Io.Clock.now(.real, init.io);
     MainProcInit = init;
 
+    const thread = std.Thread.spawn(.{ .stack_size = 1 << 30 }, hiddenMain, .{init}) catch return hiddenMain(init);
+    thread.join();
+
+    std.process.exit(exitCode);
+}
+
+fn hiddenMain(init: std.process.Init) void {
     innerMain(
         // std.heap.c_allocator,
         // init.gpa,
@@ -46,6 +52,7 @@ pub fn main(init: std.process.Init) void {
                 ++ " to a stack overflow in the compile-time callstack. Please report this to the"
                 ++ " author(s), along with a stack trace.", .{ }
             ),
+            Error.RunError => common.log.err("An error occured during the invokation of the binary.", .{}),
             Error.Terminate => break :blk,
             else => { }, 
         }
@@ -57,17 +64,14 @@ pub fn main(init: std.process.Init) void {
             common.log.err("Stack trace is not available.", .{});
         }
 
+        exitCode = 1;
+
         return common.log.err(
             "Compiler exited with code {d} <{s}>", .{
             @intFromError(err),
             @errorName(err)
         });
     };
-
-    //common.log.info("Compilation took {d} milliseconds.", .{
-    //    start.durationTo(std.Io.Clock.now(.real, init.io)).toMilliseconds(),
-    //});
-    //common.log.info("Success.", .{});
 }
 
 fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.CompilerError!void {
@@ -75,6 +79,10 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
     var context = try common.CompilerContext.init(allocator, init);
     context.log.context = &context;
     errdefer context.deinit();
+
+    if (context.settings.buildInfo.backend == .C) {
+        common.log.warn(context.log, "C backend is deprecated. It will be removed on the next minor version.", .{});
+    }
 
     var cOut = try createBuildDir(&context);
 
@@ -151,17 +159,34 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
         return;
     }
 
-    switch (context.settings.buildInfo.backend) {
+    const output = output: switch (context.settings.buildInfo.backend) {
         .C => {
             try loweredIR.codegen(&context, &cOut);
-            try backend.C.compile(cOut, allocator, &context);
+            break :output try backend.C.compile(cOut, allocator, &context);
         },
         .QBE => {
             var jairBuilder = try backend.QBE.JAIR.Builder.fromJIR(loweredIR.base(), allocator, &typechecker);
             var jair = try jairBuilder.build();
             try jair.codegen(&context, &cOut, allocator);
-            try backend.QBE.compile(cOut, allocator, &context);
+            break :output try backend.QBE.compile(cOut, allocator, &context);
         }
+    };
+
+    if (context.settings.hasFlag("--run")) {
+        const res = std.process.run(allocator, context.io, .{
+            .argv = &.{ output },
+        }) catch return Error.RunError;
+
+        var wbuf = std.mem.zeroes([512]u8);
+        const stdout = std.Io.File.stdout();
+        var writer = stdout.writer(context.io, &wbuf);
+        writer.interface.writeAll(res.stdout) catch return Error.IOError;
+        writer.flush() catch return Error.IOError;
+
+        const stderr = std.Io.File.stderr();
+        writer = stderr.writer(context.io, &wbuf);
+        writer.interface.writeAll(res.stderr) catch return Error.IOError;
+        writer.flush() catch return Error.IOError;
     }
 }
 

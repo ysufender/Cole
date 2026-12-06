@@ -3,46 +3,27 @@
  * For directories, the modification notification includes child files and directories (non-recursive).
  */
 
-code if (buildInfo().backend == @C) "
-#header_start
-#   include <stdio.h>
-#   include <time.h>
-#   ifdef COLE_UNIX
-#       include <sys/stat.h>
-#   else
-#       include <windows.h>
-#   endif
-#header_end
-" else "";
-
 import std::io::stream as Stream;
 import std::string as String;
 import std::memory::allocator as Allocator;
+import std::io::file as File;
+import std::fmt;
 
 pub let Watcher = struct {
     file: []u8,
-    fileInfo: mut FileInfo,
+    fileInfo: mut File::Info,
 };
 
 pub let Signal = struct {
     pub let Modified = 1;
 };
 
-pub let FileInfo = struct {
-    modify: c_long,
-pub let print = fn (self: *FileInfo, stream: Stream::Output, allocator: Allocator::Allocator) -> void {
-        _ = stream.writebuffer("(modify_time = ");
-        _ = stream.writebuffer(String::intToStr(self.modify, allocator));
-        _ = stream.writebuffer(" )");
-    };
-};
-
 pub let createWatcher = fn (path: []u8) -> Watcher {
-    return (path, getInfo(path));
+    return (path, File::getInfo(path));
 };
 
 pub let poll = fn (self: *mut Watcher) -> bool {
-    let current = getInfo(self.file);
+    let current = File::getInfo(self.file);
 
     if current.modify > self.fileInfo.modify {
         self.fileInfo = current;
@@ -52,124 +33,6 @@ pub let poll = fn (self: *mut Watcher) -> bool {
     return false;
 };
 
-pub let print = fn (self: *Watcher, stream: Stream::Output, allocator: Allocator::Allocator) -> void {
-    _ = stream.writeBuffer("( file = ");
-    _ = stream.writebuffer(self.file);
-    _ = stream.writebuffer(", info = ");
-    self.fileInfo.&.print(stream, allocator);
-    _ = stream.writebuffer(" )");
-};
-
-/*
- * POSIX
- */
-let timespec = #(@extern, @struct, @opaque, 16, @align, alignOf(c_long)) struct {
-    tv_sec:  c_long,
-    tv_nsec: c_long,
-};
-
-let stat = #(@extern, @struct, @opaque, 144, @align, alignOf(timespec)) struct {
-    st_dev    : c_ulong,
-    st_ino    : c_ulong,
-    st_nlink  : c_ulong,
-    st_mode   : c_uint,
-    st_uid    : c_uint,
-    st_gid    : c_uint,
-    st_rdev   : c_ulong,
-    st_size   : c_long,
-    st_blksize: c_long,
-    st_blocks : c_long,
-    st_atim   : timespec,
-    st_mtim   : timespec,  /* Time of last modification */
-    st_ctim   : timespec,
-    _unused0  : c_long,
-    _unused1  : c_long,
-    _unused2  : c_long,
-
-    pub let toFileInfo = fn (self: *stat) -> FileInfo {
-        return (self.st_mtim.tv_sec);
-    };
-};
-
-let fstat = #(@extern) fn (fd: mut c_int, statbuf: mut *mut stat) -> mut c_int { };
-let fileno = #(@extern) fn (file: mut *mut FILE) -> mut c_int { };
-let fopen = #(@extern) fn (pathname: mut [@c]c_char,  mode: mut [@c]c_char) -> mut *mut FILE { };
-let fclose = #(@extern) fn (file: mut *mut FILE) -> mut c_int { };
-
-let FILE = #(@extern, @opaque, 1, @align, 1) struct { };
-
-/*
- * WIN32
- */
-
-let HANDLE = #(@extern, @align, 1, @opaque, 1) struct { };
-let DWORD  = c_ulong;
-let BOOL   = c_int;
-
-let FILETIME = #(@extern) struct {
-    dwLowDateTime:  DWORD,
-    dwHighDateTime: DWORD,
-};
-
-let BY_HANDLE_FILE_INFORMATION = #(@extern, @struct) struct {
-    ftLastWriteTime: FILETIME,  /* Time of last modification */
-    pub let toFileInfo = fn (self: *BY_HANDLE_FILE_INFORMATION) -> FileInfo {
-        let ft: c_long = ((self.ftLastWriteTime.dwHighDateTime) << 32)
-                         | cast(self.ftLastWriteTime.dwLowDateTime);
-        let mtime = (ft - 116444736000000000) / 10000000;
-        return mtime;
-    };
-};
-
-let CreateFileA = #(@extern) fn (
-    lpFileName:            mut [@c]c_char,
-    dwDesiredAccess:       DWORD,
-    dwShareMode:           DWORD,
-    lpSecurityAttributes:  mut *mut void,
-    dwCreationDisposition: DWORD,
-    dwFlagsAndAttributes:  DWORD,
-    hTemplateFile:         mut *mut HANDLE,
-) -> mut *mut HANDLE { };
-
-let GetFileInformationByHandle = #(@extern) fn (
-    hFile:             mut *mut HANDLE,
-    lpFileInformation: mut *mut BY_HANDLE_FILE_INFORMATION,
-) -> BOOL { };
-
-let CloseHandle = #(@extern) fn (hObject: mut *mut HANDLE) -> BOOL { };
-
-let getInfo = fn (path: []u8) -> FileInfo {
-    let BI = buildInfo();
-
-    if BI.platform == @Unix {
-        let file = fopen(cast(path.ptr), "r");
-
-        if file == undefined {
-            return (0);
-        }
-
-        let status: mut stat = #(@noComptime) undefined;
-        let fd = fileno(file);
-        _ = fstat(fd, status.&);
-        _ = fclose(file);
-        return stat::toFileInfo(status.&);
-    }
-    else {
-        let file = CreateFileA(
-            cast(path.ptr),
-            2147483648,
-            1,
-            undefined,
-            3,
-            128,
-            undefined,
-        );
-        if file == undefined {
-            return (0);
-        }
-        let info: mut BY_HANDLE_FILE_INFORMATION = undefined;
-        _ = GetFileInformationByHandle(file, info.&);
-        _ = CloseHandle(file);
-        return BY_HANDLE_FILE_INFORMATION::toFileInfo(info.&);
-    }
+pub let print = fn (self: *Watcher, stream: Stream::Output) -> void {
+    std::fmt::write("( file = %, info = % )", ([]u8, File::Info))((self.file, self.fileInfo), stream);
 };

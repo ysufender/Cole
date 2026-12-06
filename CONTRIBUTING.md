@@ -11,8 +11,8 @@ potential contributors to make sense of the codebase.
 # General Notes on Contribution
 
 The Cole Compiler aims to be a learning project, and a fun one at that. Due to this
-goal, AI generated contributions are strongly discouoraged. AI generated tests **MAY**
-be accepted depending on the code quality, and other factors. Please respect this decision.
+goal, AI generated contributions are strongly discouoraged. No AI generated content
+will be accepted, effective now, no matter the scale. Please respect this decision.
 
 The overall code quality standards are simple: follow the [Zen of Zig](https://ziglang.org/documentation/master/#Zen).
 

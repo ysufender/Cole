@@ -1,26 +1,143 @@
-/*
-    this file is a part of the Cole standard library,
-    and is licensed under mit license.
-
-    any user code that imports this module agrees that it
-    will satisfy the specifications stated further.
-
-    disclaimer:
-        the traits and conventions mentioned in this document
-        are to be obeyed, otherwise neither Cole stdlib nor the
-        compiler can guarantee a well defined program.
-
-    name:
-        std::io::file
-    public symbols:
-    description:
-        File operation utilities.
-*/
-
 import std::io::file::ifile as ifile;
 import std::io::file::ofile as ofile;
 import std::io::stream as Stream;
+import std::memory::allocator;
+import std::fmt;
+
+let Allocator = std::memory::allocator::Allocator;
 
 pub let Input = ifile::IFile;
-
 pub let Output = ofile::OFile;
+
+pub let Info = struct {
+    modify: mut c_long,
+
+    pub let neq = fn (self: Info, other: Info) -> bool {
+        return other.modify != self.modify;
+    };
+};
+
+pub let exists = fn (gpa: Allocator, path: []u8) -> bool {
+    switch Input::open(gpa, path, false) {
+        @Ok -> |f| {
+            _ = f.stream().close();
+            return true;
+        }
+        else -> return false;
+    }
+    unreachable();
+};
+
+pub let getInfo = fn (path: []u8) -> Info {
+    let BI = buildInfo();
+
+    if BI.platform == @Unix {
+        let file = fopen(cast(path.ptr), "r");
+
+        if file == undefined {
+            return (0);
+        }
+
+        let status: mut stat = #(@noComptime) undefined;
+        let fd = fileno(file);
+        _ = fstat(fd, status.&);
+        _ = fclose(file);
+        return stat::toFileInfo(status.&);
+    }
+    else {
+        let file = CreateFileA(
+            cast(path.ptr),
+            2147483648,
+            1,
+            undefined,
+            3,
+            128,
+            undefined,
+        );
+        if file == undefined {
+            return (0);
+        }
+        let info: mut BY_HANDLE_FILE_INFORMATION = undefined;
+        _ = GetFileInformationByHandle(file, info.&);
+        _ = CloseHandle(file);
+        return BY_HANDLE_FILE_INFORMATION::toFileInfo(info.&);
+    }
+};
+
+/*
+ * POSIX
+ */
+let timespec = #(@extern, @struct, @opaque, 16, @align, alignOf(c_long)) struct {
+    tv_sec:  c_long,
+    tv_nsec: c_long,
+};
+
+let stat = #(@extern, @struct, @opaque, 144, @align, alignOf(timespec)) struct {
+    st_dev    : c_ulong,
+    st_ino    : c_ulong,
+    st_nlink  : c_ulong,
+    st_mode   : c_uint,
+    st_uid    : c_uint,
+    st_gid    : c_uint,
+    st_rdev   : c_ulong,
+    st_size   : c_long,
+    st_blksize: c_long,
+    st_blocks : c_long,
+    st_atim   : timespec,
+    st_mtim   : timespec,  /* Time of last modification */
+    st_ctim   : timespec,
+    _unused0  : c_long,
+    _unused1  : c_long,
+    _unused2  : c_long,
+
+    pub let toFileInfo = fn (self: *stat) -> Info {
+        return (self.st_mtim.tv_sec);
+    };
+};
+
+let fstat = #(@extern) fn (fd: mut c_int, statbuf: mut *mut stat) -> mut c_int { };
+let fileno = #(@extern) fn (file: mut *mut FILE) -> mut c_int { };
+let fopen = #(@extern) fn (pathname: mut [@c]c_char,  mode: mut [@c]c_char) -> mut *mut FILE { };
+let fclose = #(@extern) fn (file: mut *mut FILE) -> mut c_int { };
+
+let FILE = #(@extern, @opaque, 1, @align, 1) struct { };
+
+/*
+ * WIN32
+ */
+
+let HANDLE = #(@extern, @align, 1, @opaque, 1) struct { };
+let DWORD  = c_ulong;
+let BOOL   = c_int;
+
+let FILETIME = #(@extern) struct {
+    dwLowDateTime:  DWORD,
+    dwHighDateTime: DWORD,
+};
+
+let BY_HANDLE_FILE_INFORMATION = #(@extern, @struct) struct {
+    ftLastWriteTime: FILETIME,  /* Time of last modification */
+    pub let toFileInfo = fn (self: *BY_HANDLE_FILE_INFORMATION) -> Info {
+        let ft: c_long = ((self.ftLastWriteTime.dwHighDateTime) << 32)
+                         | cast(self.ftLastWriteTime.dwLowDateTime);
+        let mtime = (ft - 116444736000000000) / 10000000;
+        return mtime;
+    };
+};
+
+let CreateFileA = #(@extern) fn (
+    lpFileName:            mut [@c]c_char,
+    dwDesiredAccess:       DWORD,
+    dwShareMode:           DWORD,
+    lpSecurityAttributes:  mut *mut void,
+    dwCreationDisposition: DWORD,
+    dwFlagsAndAttributes:  DWORD,
+    hTemplateFile:         mut *mut HANDLE,
+) -> mut *mut HANDLE { };
+
+let GetFileInformationByHandle = #(@extern) fn (
+    hFile:             mut *mut HANDLE,
+    lpFileInformation: mut *mut BY_HANDLE_FILE_INFORMATION,
+) -> BOOL { };
+
+let CloseHandle = #(@extern) fn (hObject: mut *mut HANDLE) -> BOOL { };

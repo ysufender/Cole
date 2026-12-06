@@ -1,0 +1,146 @@
+import std::collections::arraylist;
+import std::memory::allocator;
+import std::c::process;
+import std::fmt;
+import std::io;
+import std;
+
+import extra::build as Build;
+
+let ArrayList = std::collections::arraylist::ArrayList;
+let Allocator = std::memory::allocator::Allocator;
+
+let ActionList = ArrayList(Action);
+let DependencyList = ArrayList(Dependency);
+
+pub let Step = struct {
+    name: []u8,
+    dependencies: mut DependencyList,
+    actions: mut ActionList,
+    prebuildActions: mut ActionList,
+    options: Options,
+    gpa: Allocator,
+
+    pub let DefaultOptions = Options::Default;
+
+    pub let init = fn (gpa: Allocator, name: []u8, options: Options) -> mut Step {
+        return (name, DependencyList::empty, ActionList::empty, ActionList::empty, options, gpa);
+    };
+
+    pub let dependOnStep = fn (self: mut Step, dep: []u8) -> mut Step {
+        _ = self.dependencies.&.append(self.gpa, (@Step, dep));
+        return self;
+    };
+
+    pub let dependOnSteps = fn (self: mut Step, deps: [][]u8) -> mut Step {
+        for deps, |dep| {
+            _ = self.dependencies.&.append(self.gpa, (@Step, dep));
+        }
+        return self;
+    };
+
+    pub let dependOnFile = fn (self: mut Step, dep: []u8) -> mut Step {
+        _ = self.dependencies.&.append(self.gpa, (@File, dep));
+        return self;
+    };
+
+    pub let dependOnFiles = fn (self: mut Step, deps: [][]u8) -> mut Step {
+        for deps, |dep| {
+            _ = self.dependencies.&.append(self.gpa, (@File, dep));
+        }
+        return self;
+    };
+
+    pub let command = fn (self: mut Step, act: []u8, argv: [][]u8) -> mut Step {
+        let owned = self.gpa.alloc([]u8)(argv.len).Ok;
+
+        for 0..argv.len, |i| {
+            owned[i] = argv[i];
+        }
+
+        _ = self.actions.&.append(
+            self.gpa,
+            (@Command, (act, owned))
+        );
+
+        return self;
+    };
+
+    pub let action = fn (self: mut Step, act: *fn () -> bool) -> mut Step {
+        _ = self.actions.&.append(self.gpa, (@Script, act));
+        return self;
+    };
+
+    pub let prebuild = fn (self: Step) -> std::Option([]u8) {
+        for self.prebuildActions.items, |act| {
+            switch act.execute(self.gpa) {
+                @Some -> |s| return (@Some, s);
+                else -> { }
+            }
+        }
+
+        return (@None, ());
+    };
+
+    pub let build = fn (self: Step) -> std::Option([]u8) {
+        for self.actions.items, |act| {
+            switch act.execute(self.gpa) {
+                @Some -> |s| return (@Some, s);
+                else -> { }
+            }
+        }
+
+        return (@None, ());
+    };
+};
+
+let Options = struct {
+    alwaysRun: bool,
+
+    pub let Default = Options(false);
+};
+
+let Action = union(enum) {
+    Command: struct {
+        file: []u8,
+        argv: [][]u8,
+    },
+    Script: *fn () -> std::Option([]u8),
+
+    pub let execute = fn (self: Action, gpa: Allocator) -> std::Option([]u8) {
+        let err = switch self {
+            @Command -> |cmd| command(cmd.file, cmd.argv, gpa),
+            @Script -> |scr| scr(),
+        };
+
+        return err;
+    };
+
+    let command = fn (cmd: []u8, argv: [][]u8, gpa: Allocator) -> std::Option([]u8) {
+        let stdout = std::io::StdOut();
+        std::fmt::print("> Executing command '%' with arguments '%'", ([]u8, [][]u8))((cmd, argv), stdout);
+        switch std::c::process::spawn(cmd, argv, gpa) {
+            @Ok -> |res| {
+                _ = stdout.writebuffer(res.stdout);
+                res.deinit(gpa);
+
+                if res.exitCode != 0 {
+                    return (@Some, "Error during command execution.");
+                }
+            }
+            @Err -> |err| switch err {
+                @Pipe -> return (@Some, "Error during stdout piping.");
+                @Fork -> return (@Some, "Error during forking of process.");
+                @Alloc -> return (@Some, "Error during allocation.");
+                @Read -> return (@Some, "Error during stdout reading.");
+                @Wait -> return (@Some, "Error during process waiting.");
+            }
+        }
+        return (@None, ());
+    };
+};
+
+let Dependency = union(enum) {
+    File: []u8,
+    Step: []u8,
+};

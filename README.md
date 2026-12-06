@@ -4,10 +4,11 @@ Cole is a statically typed, ahead of time compiled programming language that tra
 into a lowered version of C. Cole supports types as values and compile time code execution,
 and handles generics through comptime function execution.
 
-Cole currently has two backends: TCC and QBE. The TCC backend is the default backend for debug builds,
-due to its non-optimizing code generation process. QBE is the default backend for normal compilations,
-and it does quite a few optimizations. Take a look at the [QBE Website](https://c9x.me/compile/) for more
-information about the backend.
+Cole currently has two backends, one of which is not fully supported: TCC and QBE.
+
+The TCC backend is not fully supported anymore since the QBE support. It doesn't do any optimization.
+QBE is the default backend compilations, and it does quite a few optimizations. Take a look at the
+[QBE Website](https://c9x.me/compile/) for more information about the backend.
 
 On the QBE backend, the Source to IR generation is handled by the Cole compiler, IR to Assembly is handled
 by the QBE, Assembling is handled by the modificated embedded [Minias](https://github.com/andrewchambers/minias)

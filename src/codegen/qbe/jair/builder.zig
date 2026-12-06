@@ -145,6 +145,7 @@ pub fn build(self: *Builder) Error!JAIR {
         const name: defines.StringPtr = switch (self.typeTable.get(@intCast(id))) {
             .Custom => |custom| switch (custom) {
                 .Opaque => |v| v.name,
+                .Array => |v| v.name,
                 .Aggregate => |v| v.name,
                 .Union => |v| v.name,
             },
@@ -823,7 +824,19 @@ fn constantType(self: *Builder, constant: JAIR.Constant.Ptr) TypeID {
             .Cole => self.typeMap.get(comptime Comptime.Folder.Builtin.Type("[]u8")).?,
         },
         .Aggregate => |agg| agg.Type,
+        .Address => self.typeMap.get(comptime Comptime.Folder.Builtin.Type("usize")).?,
     };
+}
+
+fn pushConstant(self: *Builder, constant: JAIR.Constant) Error!JAIR.Constant.Ptr {
+    const ptr: u32 = @intCast(
+        self.constants.addOne(self.allocator)
+            catch return Error.AllocatorFailure,
+    );
+
+    self.constants.set(ptr, constant);
+
+    return ptr;
 }
 
 fn convertConstant(self: *Builder, constant: JIR.Constant.Ptr) Error!JAIR.Constant.Ptr {
@@ -878,6 +891,30 @@ fn convertConstant(self: *Builder, constant: JIR.Constant.Ptr) Error!JAIR.Consta
         },
         .Aggregate => |aggregate| aggregate_value: {
             const convertedType = try self.convertType(aggregate.type);
+
+            switch (self.jir.types.get(aggregate.type)) {
+                .Pointer => |pointer| if (pointer.size == .Slice and aggregate.data.len() == 2) {
+                    const backing = aggregate.data.at(0);
+
+                    const init = self.allocator.alloc(JAIR.Constant.Ptr, 2)
+                        catch return Error.AllocatorFailure;
+
+                    init[0] = if (self.jir.constants.get(backing).Array.data.len() == 0)
+                        try self.pushConstant(.{ .Long = .{ 0, false } })
+                    else
+                        try self.pushConstant(.{ .Address = try self.convertConstant(backing) });
+
+                    init[1] = try self.convertConstant(aggregate.data.at(1));
+
+                    break :aggregate_value .{
+                        .Aggregate = .{
+                            .Type = convertedType,
+                            .Init = init,
+                        },
+                    };
+                },
+                else => {},
+            }
 
             switch (self.jir.types.get(aggregate.type)) {
                 .Union => |unionInfo| {
@@ -1049,10 +1086,12 @@ fn convertType(self: *Builder, id: TypeID) Error!TypeID {
             8 => .{ .Byte = int.signed },
             else => unreachable,
         },
-        .Array => .{ .Custom = .{ .Opaque = .{
+        .Array => |arr| .{ .Custom = .{ .Array = .{
             .name = try self.typeName(id),
             .alignment = try self.typechecker.alignOf(id),
             .size = try self.byteSize(id),
+            .child = try self.convertType(arr.child),
+            .len = arr.len,
         } } },
         .Union => |uni| if (uni.isTagged)
             JAIR.Type{ .Custom = .{ .Aggregate = .{

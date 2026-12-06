@@ -1,9 +1,3 @@
-code if (buildInfo().backend == @C) "
-#header_start
-    #include <stdio.h>
-#header_end
-" else "";
-
 import std::memory::allocator as Allocator;
 import std::io::stream as Stream;
 import std::io::file as File;
@@ -18,7 +12,7 @@ pub let IFile = struct {
         return (cast(self.handle), read, readline, readbuffer, exhaust, seek, tell, close);
     };
 
-    pub let open = fn (gpa: Allocator::Allocator, path: mut []u8, readWrite: bool) -> std::Result(IFile, void) {
+    pub let open = fn (gpa: Allocator::Allocator, path: mut []u8, readWrite: bool) -> std::Result(mut IFile, void) {
         switch gpa.allocSentinel(u8)(path.len, '\0') {
             @Ok -> |mem| {
                 std::c::memory::copy(u8)(mem, path);
@@ -32,6 +26,7 @@ pub let IFile = struct {
             else "r";
 
         let res = fopen(cast(path.ptr), cast(mode.ptr));
+        gpa.dealloc(u8)(path);
 
         return
             if (res == undefined) (@Err, ())

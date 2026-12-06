@@ -1,5 +1,6 @@
 import std::collections::stack;
 import std::memory::allocator;
+import std;
 
 let Stack = std::collections::stack::Stack;
 let Allocator = std::memory::allocator::Allocator;
@@ -15,14 +16,14 @@ pub let Queue = fn (T: type) -> type {
         inbox : mut Items,
         outbox: mut Items,
 
-        pub let EMPTY = Self(Items::EMPTY, Items::EMPTY);
+        pub let empty = Self(Items::empty, Items::empty);
 
         pub let init = fn (gpa: Allocator, size: u32) -> Opt(Self) {
             if size == 0 {
-                return (@Some, EMPTY);
+                return (@Some, empty);
             }
 
-            let self: mut Self = EMPTY;
+            let self: mut Self = empty;
 
             switch Items::init(gpa, size) {
                 @Some -> |s| self.inbox = s;
@@ -50,7 +51,7 @@ pub let Queue = fn (T: type) -> type {
         };
 
         let shift = fn (self: *mut Self, gpa: Allocator) -> Res(void, Error) {
-            if !self.outbox.is_empty() {
+            if !self.outbox.isEmpty() {
                 return (@Ok, ());
             }
 
@@ -59,7 +60,7 @@ pub let Queue = fn (T: type) -> type {
                 @Err -> |err| return (@Err, err);
             }
 
-            while !self.inbox.is_empty() {
+            while !self.inbox.isEmpty() {
                 switch self.inbox.pop() {
                     @Some -> |v| self.outbox.push_assume_capacity(v);
                     else -> break;
@@ -91,8 +92,8 @@ pub let Queue = fn (T: type) -> type {
             return self.inbox.len() + self.outbox.len();
         };
 
-        pub let is_empty = fn (self: *Self) -> bool {
-            return self.inbox.is_empty() and self.outbox.is_empty();
+        pub let isEmpty = fn (self: *Self) -> bool {
+            return self.inbox.isEmpty() and self.outbox.isEmpty();
         };
     };
 };

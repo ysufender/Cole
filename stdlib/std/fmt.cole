@@ -11,6 +11,14 @@ let Malloc = Allocator::Allocator;
 let Formatter = fn (T: type) -> type { return *fn (T, OStream) -> void; };
 
 pub let format = fn (T: type) -> Formatter(T) {
+    return formatWith(T, false);
+};
+
+pub let formatLiteral = fn (T: type) -> Formatter(T) {
+    return formatWith(T, true);
+};
+
+let formatWith = fn (T: type, quote: bool) -> Formatter(T) {
     switch typeInfo(T) {
         @Integer  -> return formatInt(T, false);
         @CInt     -> return formatInt(T, false);
@@ -22,15 +30,15 @@ pub let format = fn (T: type) -> Formatter(T) {
         @CShort   -> return formatInt(T, false);
         @CUShort  -> return formatInt(T, false);
         @CSize    -> return formatInt(T, false);
-        @Pointer  -> return formatPtr(T);
+        @Pointer  -> return formatPtr(T, quote);
         @Float    -> return formatFloat(T);
         @CDouble  -> return formatFloat(T);
         @Bool     -> return fn (arg: bool, out: OStream) -> void {
             _ = Stream::Output::writebuffer(out, if (arg) "true" else "false");
         };
-        @Array    -> return formatArray(T);
-        @Struct   -> return formatStruct(T);
-        @Union    -> return formatUnion(T);
+        @Array    -> return formatArray(T, quote);
+        @Struct   -> return formatStruct(T, quote);
+        @Union    -> return formatUnion(T, quote);
         @Enum     -> return formatEnum(T);
         else      -> {
             compileError("Runtime formatting is not possible with this type.");
@@ -163,15 +171,35 @@ let formatInt = fn (T: type, hex: bool) -> Formatter(T) {
     };
 };
 
-let formatPtr = fn (T: type) -> Formatter(T) {
+let formatString = fn (str: []u8, out: OStream) -> void {
+    _ = Stream::Output::write(out, '"');
+    for str, |ch| {
+        if ch == '"' or ch == '\\' {
+            _ = Stream::Output::write(out, '\\');
+            _ = Stream::Output::write(out, ch);
+        }
+        else if ch == '\n' { _ = Stream::Output::writebuffer(out, "\\n"); }
+        else if ch == '\r' { _ = Stream::Output::writebuffer(out, "\\r"); }
+        else if ch == '\t' { _ = Stream::Output::writebuffer(out, "\\t"); }
+        else { _ = Stream::Output::write(out, ch); }
+    }
+    _ = Stream::Output::write(out, '"');
+};
+
+let formatPtr = fn (T: type, quote: bool) -> Formatter(T) {
     let info = typeInfo(T).Pointer;
 
     return fn (_ptr: T, out: OStream) -> void {
         if info.size == @Slice and (info.child == u8 or info.child == mut u8) {
-            _ = Stream::Output::writebuffer(out, _ptr);
+            if quote {
+                formatString(_ptr, out);
+            }
+            else {
+                _ = Stream::Output::writebuffer(out, _ptr);
+            }
         }
         else if info.size == @Slice {
-            formatArray(T)(_ptr, out);
+            formatArray(T, quote)(_ptr, out);
         }
         else {
             let ptr: usize = unsafeCast(_ptr);
@@ -254,13 +282,13 @@ let formatFloat = fn (T: type) -> Formatter(T) {
     };
 };
 
-let formatArray = fn (T: type) -> Formatter(T) {
+let formatArray = fn (T: type, quote: bool) -> Formatter(T) {
     return fn (arr: T, out: OStream) -> void {
         _ = Stream::Output::write(out, '[');
         for 0..arr.len, |idx| {
             let elem = arr[idx];
             _ = Stream::Output::write(out, ' ');
-            format(typeOf(elem))(elem, out);
+            formatWith(typeOf(elem), quote)(elem, out);
             if idx != arr.len - 1 {
                 _ = Stream::Output::write(out, ',');
             }
@@ -269,7 +297,7 @@ let formatArray = fn (T: type) -> Formatter(T) {
     };
 };
 
-let formatStruct = fn (T: type) -> Formatter(T) {
+let formatStruct = fn (T: type, quote: bool) -> Formatter(T) {
     let info = typeInfo(T).Struct;
 
     return fn (str: T, out: OStream) -> void {
@@ -281,7 +309,7 @@ let formatStruct = fn (T: type) -> Formatter(T) {
             _ = Stream::Output::writebuffer(out, fld.name);
             _ = Stream::Output::writebuffer(out, " = ");
 
-            format(fld.valueType)(field(str, fld.name), out);
+            formatWith(fld.valueType, quote)(field(str, fld.name), out);
 
             if i < info.fields.len - 1 {
                 _ = Stream::Output::writebuffer(out, ", ");
@@ -291,7 +319,7 @@ let formatStruct = fn (T: type) -> Formatter(T) {
     };
 };
 
-let formatUnion = fn (T: type) -> Formatter(T) {
+let formatUnion = fn (T: type, quote: bool) -> Formatter(T) {
     let info = typeInfo(T).Union;
 
     if !info.isTagged {
@@ -309,15 +337,11 @@ let formatUnion = fn (T: type) -> Formatter(T) {
                 _ = Stream::Output::writebuffer(out, " = ");
 
                 if sizeOf(fld.valueType) != 0 {
-                    format(fld.valueType)(field(uni, fld.name), out);
+                    formatWith(fld.valueType, quote)(field(uni, fld.name), out);
                 }
                 else {
                     _ = Stream::Output::writebuffer(out, "()");
                 }
-            }
-
-            if i < info.fields.len - 2 {
-                _ = Stream::Output::writebuffer(out, ", ");
             }
         }
         _ = Stream::Output::writebuffer(out, " }");

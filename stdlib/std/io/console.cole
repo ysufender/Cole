@@ -17,11 +17,11 @@ pub let info = fn (msg: []u8) -> void {
 };
 
 pub let error = fn (msg: []u8) -> void {
-    _ = Io::StdOut().writebuffer("\x1b[31merror:\x1b[0m ");
-    _ = Io::StdOut().writeline(msg);
+    _ = Io::StdErr().writebuffer("\x1b[31merror:\x1b[0m ");
+    _ = Io::StdErr().writeline(msg);
 };
 
 pub let warn = fn (msg: []u8) -> void {
-    _ = Io::StdOut().writebuffer("\x1b[33mwarning:\x1b[0m ");
-    _ = Io::StdOut().writeline(msg);
+    _ = Io::StdErr().writebuffer("\x1b[33mwarning:\x1b[0m ");
+    _ = Io::StdErr().writeline(msg);
 };

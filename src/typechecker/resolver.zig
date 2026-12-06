@@ -20,7 +20,7 @@ pub const ScopeList = MultiArrayList(Scope);
 pub const DeclarationList = MultiArrayList(Declaration);
 pub const LookupMap = collections.HashMap(LookupKey([]const u8), defines.DeclPtr);
 
-pub const ResolutionMap = collections.HashMap(u64, defines.DeclPtr);
+pub const ResolutionMap = collections.HashMap(u128, defines.DeclPtr);
 
 pub const Scope = struct {
     pub const Kind = enum {
@@ -102,7 +102,7 @@ pub const Resolution = struct {
     scopes: ScopeList,
 
     pub fn tryGetDecl(self: *const Resolution, key: ResolutionKey) ?defines.DeclPtr {
-        return self.resolutionMap.get(toKey(key));
+        return self.resolutionMap.get(toKey(key, 0));
     }
 
     pub fn getDecl(self: *const Resolution, key: defines.DeclPtr) Declaration {
@@ -111,8 +111,8 @@ pub const Resolution = struct {
     }
 
     pub fn findDecl(self: *const Resolution, key: ResolutionKey) defines.DeclPtr {
-        assert(self.resolutionMap.contains(toKey(key)));
-        return self.resolutionMap.get(toKey(key)).?;
+        assert(self.resolutionMap.contains(toKey(key, 0)));
+        return self.resolutionMap.get(toKey(key, 0)).?;
     }
 
     pub fn findGetDecl(self: *const Resolution, key: ResolutionKey) Declaration {
@@ -415,7 +415,7 @@ fn resolveStatement(self: *Resolver, stmt: defines.StatementPtr, topLevel: bool)
             self.resolved.put(allocator, toKey(.{
                 .file = self.dataIndex(),
                 .expr = capture,
-            }), decl) catch return Error.AllocatorFailure;
+            }, 0), decl) catch return Error.AllocatorFailure;
 
             const lexeme = tokens.get(captureToken).lexeme(self.context, self.dataIndex());
             self.lookup.putNoClobber(allocator, .{ .name = lexeme, .scope = self.currentScope }, decl)
@@ -561,7 +561,7 @@ fn resolveExpression(self: *Resolver, exprPtr: defines.ExpressionPtr) Error!void
 
             const decl = try self.look(identifier);
 
-            const status = self.resolved.getOrPut(allocator, toKey(.{ .file = self.dataIndex(), .expr = exprPtr }))
+            const status = self.resolved.getOrPut(allocator, toKey(.{ .file = self.dataIndex(), .expr = exprPtr }, 0))
                 catch return Error.AllocatorFailure;
 
             if (status.found_existing) {
@@ -614,7 +614,7 @@ fn resolveExpression(self: *Resolver, exprPtr: defines.ExpressionPtr) Error!void
             self.resolved.putNoClobber(allocator, toKey(.{
                 .file = self.dataIndex(),
                 .expr = exprPtr,
-            }), body) catch return Error.AllocatorFailure;
+            }, 0), body) catch return Error.AllocatorFailure;
 
             const previous = self.currentScope;
             defer self.currentScope = previous;
@@ -651,7 +651,7 @@ fn resolveExpression(self: *Resolver, exprPtr: defines.ExpressionPtr) Error!void
             self.resolved.putNoClobber(allocator, toKey(.{
                 .file = self.dataIndex(),
                 .expr = exprPtr,
-            }), body) catch return Error.AllocatorFailure;
+            }, 0), body) catch return Error.AllocatorFailure;
 
             const previous = self.currentScope;
             defer self.currentScope = previous;
@@ -689,7 +689,7 @@ fn resolveExpression(self: *Resolver, exprPtr: defines.ExpressionPtr) Error!void
             self.resolved.putNoClobber(allocator, toKey(.{
                 .file = self.dataIndex(),
                 .expr = exprPtr,
-            }), body) catch return Error.AllocatorFailure;
+            }, 0), body) catch return Error.AllocatorFailure;
 
             const previous = self.currentScope;
             defer self.currentScope = previous;
@@ -743,7 +743,7 @@ fn resolveExpression(self: *Resolver, exprPtr: defines.ExpressionPtr) Error!void
             self.resolved.putNoClobber(allocator, toKey(.{
                 .file = self.dataIndex(),
                 .expr = exprPtr,
-            }), function) catch return Error.AllocatorFailure;
+            }, 0), function) catch return Error.AllocatorFailure;
 
             const previous = self.currentScope;
             defer self.currentScope = previous;
@@ -848,7 +848,7 @@ fn resolveScoping(
                 self.resolved.putNoClobber(self.arena.allocator(), toKey(.{
                     .file = ast.tokens,
                     .expr = lhsPtr,
-                }), found) catch return Error.AllocatorFailure;
+                }, 0), found) catch return Error.AllocatorFailure;
             }
 
             break :blk @as(defines.Offset, tokens.items(.start)[lhs.value]);
@@ -870,7 +870,7 @@ fn resolveScoping(
             self.resolved.putNoClobber(self.arena.allocator(), toKey(.{
                 .file = ast.tokens,
                 .expr = expr,
-            }), decl) catch return Error.AllocatorFailure;
+            }, 0), decl) catch return Error.AllocatorFailure;
 
             return leftMost;
         }
@@ -879,7 +879,7 @@ fn resolveScoping(
     if (self.resolved.get(toKey(.{
         .file = ast.tokens,
         .expr = lhsPtr
-    }))) |declPtr| blk: {
+    }, 0))) |declPtr| blk: {
         const decl = self.decls.get(declPtr);
 
         if (decl.kind != .Namespace) {
@@ -892,7 +892,7 @@ fn resolveScoping(
             self.resolved.putNoClobber(self.arena.allocator(), toKey(.{
                 .file = ast.tokens,
                 .expr = expr,
-            }), foundPtr) catch return Error.AllocatorFailure;
+            }, 0), foundPtr) catch return Error.AllocatorFailure;
 
             return leftMost;
         }
@@ -925,7 +925,7 @@ fn resolveScoping(
 
     if (
         leftMost != null
-        and self.resolved.get(toKey(.{ .file = ast.tokens, .expr = lhsPtr })) == null
+        and self.resolved.get(toKey(.{ .file = ast.tokens, .expr = lhsPtr }, 0)) == null
     ) {
         self.report("Couldn't resolve given identifier '{s}'.", .{moduleName});
         return Error.InvalidIdentifier;
@@ -1070,7 +1070,7 @@ fn resolveSwitch(
             self.resolved.put(allocator, toKey(.{
                 .file = self.dataIndex(),
                 .expr = firstCapture,
-            }), decl) catch return Error.AllocatorFailure;
+            }, 0), decl) catch return Error.AllocatorFailure;
 
             const lexeme = tokens.get(captureToken).lexeme(self.context, self.dataIndex());
             self.lookup.putNoClobber(allocator, .{ .name = lexeme, .scope = self.currentScope }, decl)
@@ -1283,8 +1283,8 @@ fn getModuleName(self: *Resolver, module: defines.ExpressionPtr) []const u8 {
     return self.context.getFile(self.dataIndex())[start..end];
 }
 
-pub inline fn toKey(key: ResolutionKey) u64 {
-    return 0 | @as(u64, key.file) << 32 | @as(u64, key.expr);
+pub inline fn toKey(key: ResolutionKey, unique: u64) u128 {
+    return (@as(u128, unique) << 64) | (@as(u128, key.file) << 32) | @as(u128, key.expr);
 }
 
 pub const builtins = [_][]const u8 {
@@ -1301,7 +1301,7 @@ pub const builtins = [_][]const u8 {
     "alignOf", "compileBreak", "typeInfo",
     "src", "buildInfo", "inComptime",
     "getMetadata", "this", "isComptime",
-    "field", "c_array"
+    "field", "c_array", "newType",
 };
 
 pub fn BuiltinIndex(comptime builtin: []const u8) u32 {
