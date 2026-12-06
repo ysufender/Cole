@@ -2018,8 +2018,8 @@ pub fn typecheckBuiltinCall(self: *Typechecker, extraPtr: defines.ExpressionPtr,
                 .name = "TypeInfo",
             }) orelse return common.debug.ShouldBeImpossible(undefined, @src());
 
-            const builtinInfo = try self.typecheckDecl(infoDecl, comptime Comptime.Folder.Builtin.Type("type"));
-            return builtinInfo;
+            _ = try self.typecheckDecl(infoDecl, comptime Comptime.Folder.Builtin.Type("type"));
+            return self.folder.getValue(try self.folder.evalDecl(infoDecl, comptime Comptime.Folder.Builtin.Type("type"))).Type;
         },
         BI("buildInfo") => {
             const infoDecl = self.symbols.lookup.get(.{
@@ -2030,8 +2030,8 @@ pub fn typecheckBuiltinCall(self: *Typechecker, extraPtr: defines.ExpressionPtr,
                 .name = "BuildInfo",
             }) orelse return common.debug.ShouldBeImpossible(undefined, @src());
 
-            const builtinInfo = try self.typecheckDecl(infoDecl, comptime Comptime.Folder.Builtin.Type("type"));
-            return builtinInfo;
+            _ = try self.typecheckDecl(infoDecl, comptime Comptime.Folder.Builtin.Type("type"));
+            return self.folder.getValue(try self.folder.evalDecl(infoDecl, comptime Comptime.Folder.Builtin.Type("type"))).Type;
         },
         BI("getMetadata") => self.typecheckGetMetadata(extraPtr),
         BI("compileError") => comptime Comptime.Folder.Builtin.Type("noreturn"),

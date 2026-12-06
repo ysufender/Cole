@@ -34,7 +34,7 @@ pub let ColeInfo: struct {
     versionMajor: u8,
     versionMinor: u8,
     versionPatch: u8,
-    contributors: [2][]u8,
+    contributors: [][]u8,
 } = (
     "Cole",
     "A statically typed, ahead of time compiled language with powerful metaprogramming.",

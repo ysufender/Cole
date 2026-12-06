@@ -23,7 +23,7 @@ pub let CSV = fn (T: type) -> type {
     let fields: [info.fields.len]mut builtin::FieldInfo = undefined;
     for 0..fields.len, |idx| {
         let fieldType = info.fields[idx].valueType;
-        fields[idx] = (true, info.fields[idx].name, mut []mut fieldType, false);
+        fields[idx] = (true, info.fields[idx].name, mut []fieldType, false);
     }
 
     let Inner = newType((@Struct, (

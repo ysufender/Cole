@@ -1155,8 +1155,7 @@ pub fn evalDecl(self: *Folder, declPtr: defines.DeclPtr, maybeExpected: ?TypeID)
 
     }
 
-    if (!self.getFlag(.InComptimeCall) and
-        (decl.kind == .Parameter or (decl.kind == .Variable and !decl.topLevel)))
+    if (!self.getFlag(.InComptimeCall) and (decl.kind == .Parameter or (decl.kind == .Variable and !decl.topLevel)))
     {
         if (self.capturedLocal(decl.name, decl.scope)) |v| {
             _ = self.setFlag(.Volatile, true);

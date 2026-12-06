@@ -10,14 +10,13 @@ let main = fn (args: [][]u8) -> i32 {
         (false, "name", []u8, false),
     );
 
-    let NewTypeInfo = TypeInfo(
-        @Struct,
+    let NewTypeInfo = TypeInfo(@Struct, (
         false,
         "NewType",
         NewTypeInfoFields[0..2],
         NewTypeInfoFields[0..0],
         false,
-    );
+    ));
 
     let NewType = newType(NewTypeInfo);
     let a = NewType(12, "John");

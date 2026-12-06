@@ -13,6 +13,8 @@ const Prepass = @import("parser/prepass.zig");
 const Resolver = @import("typechecker/resolver.zig");
 const Typechecker = @import("typechecker/typechecker.zig");
 
+var exitCode: u8 = 0;
+
 pub fn main(init: std.process.Init) void {
     if (@sizeOf(usize) != @sizeOf(u64)) {
         @compileError("Cole can't target architectures where usize != u64.");
@@ -22,6 +24,8 @@ pub fn main(init: std.process.Init) void {
 
     const thread = std.Thread.spawn(.{ .stack_size = 1 << 30 }, hiddenMain, .{init}) catch return hiddenMain(init);
     thread.join();
+
+    std.process.exit(exitCode);
 }
 
 fn hiddenMain(init: std.process.Init) void {
@@ -59,6 +63,8 @@ fn hiddenMain(init: std.process.Init) void {
         else {
             common.log.err("Stack trace is not available.", .{});
         }
+
+        exitCode = 1;
 
         return common.log.err(
             "Compiler exited with code {d} <{s}>", .{

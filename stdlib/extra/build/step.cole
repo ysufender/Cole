@@ -113,6 +113,10 @@ let Action = union(enum) {
             @Ok -> |res| {
                 _ = stdout.writebuffer(res.stdout);
                 res.deinit(gpa);
+
+                if res.exitCode != 0 {
+                    return (@Some, "Error during command execution.");
+                }
             }
             @Err -> |err| switch err {
                 @Pipe -> return (@Some, "Error during stdout piping.");

@@ -294,9 +294,16 @@ pub fn codegen(self: *JAIR, context: *Context, qbeOut: *std.Io.Dir, allocator: s
                 },
             },
             .Aggregate => |agg| {
-                if (self.sizeOf(agg.Type) == 0) continue;
-
                 const al = self.alignOf(agg.Type);
+
+                if (self.sizeOf(agg.Type) == 0) {
+                    try self.write(true, out, "data $__const{d} = align {d} {{ b 0 }}\n", .{
+                        cptr,
+                        al,
+                    });
+
+                    continue;
+                }
 
                 try self.write(true, out, "data $__const{d} = align {d} {{ ", .{ cptr, al });
 
