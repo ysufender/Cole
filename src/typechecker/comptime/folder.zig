@@ -1,4 +1,5 @@
 // @TODO: Garbage collecting or something similar
+// @Note maybe not
 
 const std = @import("std");
 const common = @import("../../core/common.zig");
@@ -397,6 +398,9 @@ pub fn determineComptimeReturnTypeDirect(
     const prev = self.setFlag(.ComptimeBanned, false);
     defer _ = self.setFlag(.ComptimeBanned, prev);
 
+    const prevc = self.setFlag(.InComptimeCall, true);
+    defer _ = self.setFlag(.InComptimeCall, prevc);
+
     try self.typechecker.executer.stack.push(.{
         .body = &.{},
         .data = .{ .block = {} },
@@ -413,9 +417,6 @@ pub fn determineComptimeReturnTypeDirect(
             args[i],
         ) catch return Error.AllocatorFailure;
     }
-
-    const prevc = self.setFlag(.InComptimeCall, true);
-    defer _ = self.setFlag(.InComptimeCall, prevc);
 
     const prevs = self.typechecker.currentFile;
     self.typechecker.currentFile = func.source;
@@ -448,6 +449,9 @@ pub fn determineComptimeReturnType(
     const prev = self.setFlag(.ComptimeBanned, false);
     defer _ = self.setFlag(.ComptimeBanned, prev);
 
+    const prevc = self.setFlag(.InComptimeCall, true);
+    defer _ = self.setFlag(.InComptimeCall, prevc);
+
     const func = self.getValue(try self.eval(functionExpr, null)).Function;
 
     try self.typechecker.executer.stack.push(.{
@@ -467,9 +471,6 @@ pub fn determineComptimeReturnType(
             try self.eval(args[i], argTypes[i]),
         ) catch return Error.AllocatorFailure;
     }
-
-    const prevc = self.setFlag(.InComptimeCall, true);
-    defer _ = self.setFlag(.InComptimeCall, prevc);
 
     const prevs = self.typechecker.currentFile;
     self.typechecker.currentFile = func.source;
@@ -1275,6 +1276,10 @@ pub fn evalDecl(self: *Folder, declPtr: defines.DeclPtr, maybeExpected: ?TypeID)
                 }
             }
             else {
+                if (self.typechecker.getFlag(.AttemptingEval)) {
+                    return Error.EarlyEval;
+                }
+
                 self.report("Attempt to evaluate parameter '{s}' in non-comptime scope.", .{
                     self.typechecker.builder.getInternedString(key),
                 });
