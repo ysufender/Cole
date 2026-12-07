@@ -21,7 +21,7 @@ const files = [_]struct{ []const u8, []const u8 }{
 
 var ctx: *common.CompilerContext = undefined;
 
-pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.CompilerContext) Error![:0]u8 {
+pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.CompilerContext) Error![:0]const u8 {
     ctx = context;
     try createStdIncludes(outDir, context.io);
 

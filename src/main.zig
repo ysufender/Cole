@@ -174,7 +174,7 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
 
     if (context.settings.hasFlag("--run")) {
         const res = std.process.run(allocator, context.io, .{
-            .argv = &.{ output },
+            .argv = std.mem.concat(allocator, []const u8, &.{ &.{ output }, context.settings.runArgs }) catch return Error.AllocatorFailure,
         }) catch return Error.RunError;
 
         var wbuf = std.mem.zeroes([512]u8);
