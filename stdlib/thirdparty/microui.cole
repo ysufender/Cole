@@ -1,0 +1,358 @@
+code "
+#header_start
+    #include \"microui.h\"
+#header_end
+";
+
+pub let MU_VERSION = "2.02";
+
+pub let MU_COMMANDLIST_SIZE = (256 * 1024);
+pub let MU_ROOTLIST_SIZE = 32;
+pub let MU_CONTAINERSTACK_SIZE = 32;
+pub let MU_CLIPSTACK_SIZE = 32;
+pub let MU_IDSTACK_SIZE = 32;
+pub let MU_LAYOUTSTACK_SIZE = 16;
+pub let MU_CONTAINERPOOL_SIZE = 48;
+pub let MU_TREENODEPOOL_SIZE = 48;
+pub let MU_MAX_WIDTHS = 16;
+pub let MU_REAL = float;
+pub let MU_REAL_FMT = "%.3g";
+pub let MU_SLIDER_FMT = "%.2f";
+pub let MU_MAX_FMT = 127;
+
+pub let mu_min = fn (T: type) -> *fn (T, T) -> T {
+    return fn (a: T, b: T) -> T {
+        return if (a < b) a else b;
+    };
+};
+
+pub let mu_max = fn (T: type) -> *fn (T, T) -> T {
+    return fn (a: T, b: T) -> T {
+        return if (a > b) a else b;
+    };
+};
+
+pub let mu_clamp = fn (T: type) -> *fn (T, T, T) -> T {
+    return fn (x: T, a: T, b: T) -> T {
+        return mu_min(T)(b, mu_max(T)(a, x));
+    };
+};
+
+pub let MU_CLIP_PART = 1;
+pub let MU_CLIP_ALL = 2;
+
+pub let MU_COMMAND_JUMP = 1;
+pub let MU_COMMAND_CLIP = 2;
+pub let MU_COMMAND_RECT = 3;
+pub let MU_COMMAND_TEXT = 4;
+pub let MU_COMMAND_ICON = 5;
+pub let MU_COMMAND_MAX = 6;
+
+pub let MU_COLOR_TEXT = 0;
+pub let MU_COLOR_BORDER = 1;
+pub let MU_COLOR_WINDOWBG = 2;
+pub let MU_COLOR_TITLEBG = 3;
+pub let MU_COLOR_TITLETEXT = 4;
+pub let MU_COLOR_PANELBG = 5;
+pub let MU_COLOR_BUTTON = 6;
+pub let MU_COLOR_BUTTONHOVER = 7;
+pub let MU_COLOR_BUTTONFOCUS = 8;
+pub let MU_COLOR_BASE = 9;
+pub let MU_COLOR_BASEHOVER = 10;
+pub let MU_COLOR_BASEFOCUS = 11;
+pub let MU_COLOR_SCROLLBASE = 12;
+pub let MU_COLOR_SCROLLTHUMB = 13;
+pub let MU_COLOR_MAX = 14;
+
+pub let MU_ICON_CLOSE = 1;
+pub let MU_ICON_CHECK = 2;
+pub let MU_ICON_COLLAPSED = 3;
+pub let MU_ICON_EXPANDED = 4;
+pub let MU_ICON_MAX = 5;
+
+pub let MU_RES_ACTIVE = (1 << 0);
+pub let MU_RES_SUBMIT = (1 << 1);
+pub let MU_RES_CHANGE = (1 << 2);
+
+pub let MU_OPT_ALIGNCENTER = (1 << 0);
+pub let MU_OPT_ALIGNRIGHT = (1 << 1);
+pub let MU_OPT_NOINTERACT = (1 << 2);
+pub let MU_OPT_NOFRAME = (1 << 3);
+pub let MU_OPT_NORESIZE = (1 << 4);
+pub let MU_OPT_NOSCROLL = (1 << 5);
+pub let MU_OPT_NOCLOSE = (1 << 6);
+pub let MU_OPT_NOTITLE = (1 << 7);
+pub let MU_OPT_HOLDFOCUS = (1 << 8);
+pub let MU_OPT_AUTOSIZE = (1 << 9);
+pub let MU_OPT_POPUP = (1 << 10);
+pub let MU_OPT_CLOSED = (1 << 11);
+pub let MU_OPT_EXPANDED = (1 << 12);
+
+pub let MU_MOUSE_LEFT = (1 << 0);
+pub let MU_MOUSE_RIGHT = (1 << 1);
+pub let MU_MOUSE_MIDDLE = (1 << 2);
+
+pub let MU_KEY_SHIFT = (1 << 0);
+pub let MU_KEY_CTRL = (1 << 1);
+pub let MU_KEY_ALT = (1 << 2);
+pub let MU_KEY_BACKSPACE = (1 << 3);
+pub let MU_KEY_RETURN = (1 << 4);
+
+pub let mu_Id = c_uint;
+pub let mu_Real = MU_REAL;
+pub let mu_Font = [@c]mut void;
+
+pub let mu_stack = fn (T: type, N: comptime_int) -> type {
+    return #(@extern) struct {
+        idx: mut c_int,
+        items: mut [N]mut T,
+    };
+};
+
+pub let mu_Vec2 = #(@extern) struct {
+    x: mut c_int,
+    y: mut c_int,
+};
+
+pub let mu_Rect = #(@extern) struct {
+    x: mut c_int,
+    y: mut c_int,
+    w: mut c_int,
+    h: mut c_int,
+};
+
+pub let mu_Color = #(@extern) struct {
+    r: mut c_uchar,
+    g: mut c_uchar,
+    b: mut c_uchar,
+    a: mut c_uchar,
+};
+
+pub let mu_PoolItem = #(@extern) struct {
+    id: mut mu_Id,
+    last_update: mut c_int,
+};
+
+pub let mu_BaseCommand = #(@extern) struct {
+    type: mut c_int,
+    size: mut c_int,
+};
+
+pub let mu_JumpCommand = #(@extern) struct {
+    base: mut mu_BaseCommand,
+    dst: mut [@c]mut void,
+};
+
+pub let mu_ClipCommand = #(@extern) struct {
+    base: mut mu_BaseCommand,
+    rect: mut mu_Rect,
+};
+
+pub let mu_RectCommand = #(@extern) struct {
+    base: mut mu_BaseCommand,
+    rect: mut mu_Rect,
+    color: mut mu_Color,
+};
+
+pub let mu_TextCommand = #(@extern) struct {
+    base: mut mu_BaseCommand,
+    font: mut mu_Font,
+    pos: mut mu_Vec2,
+    color: mut mu_Color,
+    str: mut [1]mut c_char,
+};
+
+pub let mu_IconCommand = #(@extern) struct {
+    base: mut mu_BaseCommand,
+    rect: mut mu_Rect,
+    id: mut c_int,
+    color: mut mu_Color,
+};
+
+pub let mu_Command = #(@extern) union {
+    type: mut c_int,
+    base: mut mu_BaseCommand,
+    jump: mut mu_JumpCommand,
+    clip: mut mu_ClipCommand,
+    rect: mut mu_RectCommand,
+    text: mut mu_TextCommand,
+    icon: mut mu_IconCommand,
+};
+
+pub let mu_Layout = #(@extern) struct {
+    body: mut mu_Rect,
+    next: mut mu_Rect,
+    position: mut mu_Vec2,
+    size: mut mu_Vec2,
+    max: mut mu_Vec2,
+    widths: mut [MU_MAX_WIDTHS]mut c_int,
+    items: mut c_int,
+    item_index: mut c_int,
+    next_row: mut c_int,
+    next_type: mut c_int,
+    indent: mut c_int,
+};
+
+pub let mu_Container = #(@extern) struct {
+    head: mut *mut mu_Command,
+    tail: mut *mut mu_Command,
+    rect: mut mu_Rect,
+    body: mut mu_Rect,
+    content_size: mut mu_Vec2,
+    scroll: mut mu_Vec2,
+    zindex: mut c_int,
+    open: mut c_int,
+};
+
+pub let mu_Style = #(@extern) struct {
+    font: mut mu_Font,
+    size: mut mu_Vec2,
+    padding: mut c_int,
+    spacing: mut c_int,
+    indent: mut c_int,
+    title_height: mut c_int,
+    scrollbar_size: mut c_int,
+    thumb_size: mut c_int,
+    colors: mut [MU_COLOR_MAX]mut mu_Color,
+};
+
+pub let mu_Context = #(@extern) struct {
+    text_width: mut *fn (mu_Font, [@c]c_char, c_int) -> c_int,
+    text_height: mut *fn (mu_Font) -> c_int,
+    draw_frame: mut *fn (*mut mu_Context, mu_Rect, c_int) -> void,
+
+    _style: mut mu_Style,
+    style: mut *mut mu_Style,
+    hover: mut mu_Id,
+    focus: mut mu_Id,
+    last_id: mut mu_Id,
+    last_rect: mut mu_Rect,
+    last_zindex: mut c_int,
+    updated_focus: mut c_int,
+    frame: mut c_int,
+    hover_root: mut *mut mu_Container,
+    next_hover_root: mut *mut mu_Container,
+    scroll_target: mut *mut mu_Container,
+    number_edit_buf: mut [MU_MAX_FMT]mut c_char,
+    number_edit: mut mu_Id,
+
+    command_list: mut mu_stack(c_char, MU_COMMANDLIST_SIZE),
+    root_list: mut mu_stack(*mut mu_Container, MU_ROOTLIST_SIZE),
+    container_stack: mut mu_stack(*mut mu_Container, MU_CONTAINERSTACK_SIZE),
+    clip_stack: mut mu_stack(mu_Rect, MU_CLIPSTACK_SIZE),
+    id_stack: mut mu_stack(mu_Id, MU_IDSTACK_SIZE),
+    layout_stack: mut mu_stack(mu_Layout, MU_LAYOUTSTACK_SIZE),
+
+    container_pool: mut [MU_CONTAINERPOOL_SIZE]mut mu_PoolItem,
+    containers: mut [MU_CONTAINERPOOL_SIZE]mut mu_Container,
+    treenode_pool: mut [MU_TREENODEPOOL_SIZE]mut mu_PoolItem,
+
+    mouse_pos: mut mu_Vec2,
+    last_mouse_pos: mut mu_Vec2,
+    mouse_delta: mut mu_Vec2,
+    scroll_delta: mut mu_Vec2,
+    mouse_down: mut c_int,
+    mouse_pressed: mut c_int,
+    key_down: mut c_int,
+    key_pressed: mut c_int,
+    input_text: mut [32]mut c_char,
+};
+
+pub let mu_init = #(@extern) fn (ctx: *mut mu_Context) -> void { };
+pub let mu_begin = #(@extern) fn (ctx: *mut mu_Context) -> void { };
+pub let mu_end = #(@extern) fn (ctx: *mut mu_Context) -> void { };
+pub let mu_set_focus = #(@extern) fn (ctx: *mut mu_Context, id: mu_Id) -> void { };
+pub let mu_get_id = #(@extern) fn (ctx: *mut mu_Context, data: [@c]void, size: c_int) -> mu_Id { };
+pub let mu_push_id = #(@extern) fn (ctx: *mut mu_Context, data: [@c]void, size: c_int) -> void { };
+pub let mu_pop_id = #(@extern) fn (ctx: *mut mu_Context) -> void { };
+pub let mu_push_clip_rect = #(@extern) fn (ctx: *mut mu_Context, rect: mu_Rect) -> void { };
+pub let mu_pop_clip_rect = #(@extern) fn (ctx: *mut mu_Context) -> void { };
+pub let mu_get_clip_rect = #(@extern) fn (ctx: *mut mu_Context) -> mu_Rect { };
+pub let mu_check_clip = #(@extern) fn (ctx: *mut mu_Context, r: mu_Rect) -> c_int { };
+pub let mu_get_current_container = #(@extern) fn (ctx: *mut mu_Context) -> *mut mu_Container { };
+pub let mu_get_container = #(@extern) fn (ctx: *mut mu_Context, name: [@c]c_char) -> *mut mu_Container { };
+pub let mu_bring_to_front = #(@extern) fn (ctx: *mut mu_Context, cnt: *mut mu_Container) -> void { };
+
+pub let mu_pool_init = #(@extern) fn (ctx: *mut mu_Context, items: [@c]mut mu_PoolItem, len: c_int, id: mu_Id) -> c_int { };
+pub let mu_pool_get = #(@extern) fn (ctx: *mut mu_Context, items: [@c]mut mu_PoolItem, len: c_int, id: mu_Id) -> c_int { };
+pub let mu_pool_update = #(@extern) fn (ctx: *mut mu_Context, items: [@c]mut mu_PoolItem, idx: c_int) -> void { };
+
+pub let mu_input_mousemove = #(@extern) fn (ctx: *mut mu_Context, x: c_int, y: c_int) -> void { };
+pub let mu_input_mousedown = #(@extern) fn (ctx: *mut mu_Context, x: c_int, y: c_int, btn: c_int) -> void { };
+pub let mu_input_mouseup = #(@extern) fn (ctx: *mut mu_Context, x: c_int, y: c_int, btn: c_int) -> void { };
+pub let mu_input_scroll = #(@extern) fn (ctx: *mut mu_Context, x: c_int, y: c_int) -> void { };
+pub let mu_input_keydown = #(@extern) fn (ctx: *mut mu_Context, key: c_int) -> void { };
+pub let mu_input_keyup = #(@extern) fn (ctx: *mut mu_Context, key: c_int) -> void { };
+pub let mu_input_text = #(@extern) fn (ctx: *mut mu_Context, text: [@c]c_char) -> void { };
+
+pub let mu_push_command = #(@extern) fn (ctx: *mut mu_Context, type: c_int, size: c_int) -> *mut mu_Command { };
+pub let mu_next_command = #(@extern) fn (ctx: *mut mu_Context, cmd: *mut *mut mu_Command) -> c_int { };
+pub let mu_set_clip = #(@extern) fn (ctx: *mut mu_Context, rect: mu_Rect) -> void { };
+pub let mu_draw_rect = #(@extern) fn (ctx: *mut mu_Context, rect: mu_Rect, color: mu_Color) -> void { };
+pub let mu_draw_box = #(@extern) fn (ctx: *mut mu_Context, rect: mu_Rect, color: mu_Color) -> void { };
+pub let mu_draw_text = #(@extern) fn (ctx: *mut mu_Context, font: mu_Font, str: [@c]c_char, len: c_int, pos: mu_Vec2, color: mu_Color) -> void { };
+pub let mu_draw_icon = #(@extern) fn (ctx: *mut mu_Context, id: c_int, rect: mu_Rect, color: mu_Color) -> void { };
+
+pub let mu_layout_row = #(@extern) fn (ctx: *mut mu_Context, items: c_int, widths: [@c]c_int, height: c_int) -> void { };
+pub let mu_layout_width = #(@extern) fn (ctx: *mut mu_Context, width: c_int) -> void { };
+pub let mu_layout_height = #(@extern) fn (ctx: *mut mu_Context, height: c_int) -> void { };
+pub let mu_layout_begin_column = #(@extern) fn (ctx: *mut mu_Context) -> void { };
+pub let mu_layout_end_column = #(@extern) fn (ctx: *mut mu_Context) -> void { };
+pub let mu_layout_set_next = #(@extern) fn (ctx: *mut mu_Context, r: mu_Rect, relative: c_int) -> void { };
+pub let mu_layout_next = #(@extern) fn (ctx: *mut mu_Context) -> mu_Rect { };
+
+pub let mu_draw_control_frame = #(@extern) fn (ctx: *mut mu_Context, id: mu_Id, rect: mu_Rect, colorid: c_int, opt: c_int) -> void { };
+pub let mu_draw_control_text = #(@extern) fn (ctx: *mut mu_Context, str: [@c]c_char, rect: mu_Rect, colorid: c_int, opt: c_int) -> void { };
+pub let mu_mouse_over = #(@extern) fn (ctx: *mut mu_Context, rect: mu_Rect) -> c_int { };
+pub let mu_update_control = #(@extern) fn (ctx: *mut mu_Context, id: mu_Id, rect: mu_Rect, opt: c_int) -> void { };
+
+pub let mu_text = #(@extern) fn (ctx: *mut mu_Context, text: [@c]c_char) -> void { };
+pub let mu_label = #(@extern) fn (ctx: *mut mu_Context, text: [@c]c_char) -> void { };
+pub let mu_button_ex = #(@extern) fn (ctx: *mut mu_Context, label: [@c]c_char, icon: c_int, opt: c_int) -> c_int { };
+pub let mu_checkbox = #(@extern) fn (ctx: *mut mu_Context, label: [@c]c_char, state: *mut c_int) -> c_int { };
+pub let mu_textbox_raw = #(@extern) fn (ctx: *mut mu_Context, buf: [@c]mut c_char, bufsz: c_int, id: mu_Id, r: mu_Rect, opt: c_int) -> c_int { };
+pub let mu_textbox_ex = #(@extern) fn (ctx: *mut mu_Context, buf: [@c]mut c_char, bufsz: c_int, opt: c_int) -> c_int { };
+pub let mu_slider_ex = #(@extern) fn (ctx: *mut mu_Context, value: *mut mu_Real, low: mu_Real, high: mu_Real, step: mu_Real, fmt: [@c]c_char, opt: c_int) -> c_int { };
+pub let mu_number_ex = #(@extern) fn (ctx: *mut mu_Context, value: *mut mu_Real, step: mu_Real, fmt: [@c]c_char, opt: c_int) -> c_int { };
+pub let mu_header_ex = #(@extern) fn (ctx: *mut mu_Context, label: [@c]c_char, opt: c_int) -> c_int { };
+pub let mu_begin_treenode_ex = #(@extern) fn (ctx: *mut mu_Context, label: [@c]c_char, opt: c_int) -> c_int { };
+pub let mu_end_treenode = #(@extern) fn (ctx: *mut mu_Context) -> void { };
+pub let mu_begin_window_ex = #(@extern) fn (ctx: *mut mu_Context, title: [@c]c_char, rect: mu_Rect, opt: c_int) -> c_int { };
+pub let mu_end_window = #(@extern) fn (ctx: *mut mu_Context) -> void { };
+pub let mu_open_popup = #(@extern) fn (ctx: *mut mu_Context, name: [@c]c_char) -> void { };
+pub let mu_begin_popup = #(@extern) fn (ctx: *mut mu_Context, name: [@c]c_char) -> c_int { };
+pub let mu_end_popup = #(@extern) fn (ctx: *mut mu_Context) -> void { };
+pub let mu_begin_panel_ex = #(@extern) fn (ctx: *mut mu_Context, name: [@c]c_char, opt: c_int) -> void { };
+pub let mu_end_panel = #(@extern) fn (ctx: *mut mu_Context) -> void { };
+
+pub let mu_button = fn (ctx: *mut mu_Context, label: [@c]c_char) -> c_int {
+    return mu_button_ex(ctx, label, 0, MU_OPT_ALIGNCENTER);
+};
+
+pub let mu_textbox = fn (ctx: *mut mu_Context, buf: [@c]mut c_char, bufsz: c_int) -> c_int {
+    return mu_textbox_ex(ctx, buf, bufsz, 0);
+};
+
+pub let mu_slider = fn (ctx: *mut mu_Context, value: *mut mu_Real, lo: mu_Real, hi: mu_Real) -> c_int {
+    return mu_slider_ex(ctx, value, lo, hi, 0.0, "%.2f", MU_OPT_ALIGNCENTER);
+};
+
+pub let mu_number = fn (ctx: *mut mu_Context, value: *mut mu_Real, step: mu_Real) -> c_int {
+    return mu_number_ex(ctx, value, step, "%.2f", MU_OPT_ALIGNCENTER);
+};
+
+pub let mu_header = fn (ctx: *mut mu_Context, label: [@c]c_char) -> c_int {
+    return mu_header_ex(ctx, label, 0);
+};
+
+pub let mu_begin_treenode = fn (ctx: *mut mu_Context, label: [@c]c_char) -> c_int {
+    return mu_begin_treenode_ex(ctx, label, 0);
+};
+
+pub let mu_begin_window = fn (ctx: *mut mu_Context, title: [@c]c_char, rect: mu_Rect) -> c_int {
+    return mu_begin_window_ex(ctx, title, rect, 0);
+};
+
+pub let mu_begin_panel = fn (ctx: *mut mu_Context, name: [@c]c_char) -> void {
+    mu_begin_panel_ex(ctx, name, 0);
+};
