@@ -3,17 +3,15 @@ import std::string as String;
 import std::c as C;
 import std::io::console as Console;
 import std::math as Math;
+import std::debug;
 
 import extra::ini as INI;
 import extra::filewatch as FW;
 
-import raylib as RayLib;
+import thirdparty::raylib as rl;
 
 let Allocator = std::memory::allocator::Allocator;
 
-/*
- * Types
- */
 let Player = struct {
     x    : mut float,
     y    : mut float,
@@ -49,11 +47,10 @@ let main = fn (args: [][]u8) -> i32 {
     let cpu: mut Player = (cast(WIDTH-35), 100, 20, 70, 0);
     let ball: mut Ball = (WIDTH/2.0 - 10.0, 120.0, -1.0, -1.0, 10.0);
 
-    RayLib::InitWindow(cast(WIDTH), cast(HEIGHT), "Pong");
-    RayLib::SetTargetFPS(60);
+    rl::InitWindow(cast(WIDTH), cast(HEIGHT), "Pong");
+    rl::SetTargetFPS(60);
 
-    while !RayLib::WindowShouldClose() {
-        // Load INI
+    while !rl::WindowShouldClose() {
         if FW::poll(iniWatcher.&) {
             _ini = INI::loadFile(C::Allocator, "demo/raylib/settings.ini");
             if _ini.tag == @Ok {
@@ -61,53 +58,56 @@ let main = fn (args: [][]u8) -> i32 {
             }
         }
 
-        // Poll Events
         let direction = 
-            if (RayLib::IsKeyDown(RayLib::KeyboardKey::W) or RayLib::IsKeyDown(RayLib::KeyboardKey::UP)) -1.0
-            else if (RayLib::IsKeyDown(RayLib::KeyboardKey::S) or RayLib::IsKeyDown(RayLib::KeyboardKey::DOWN)) 1.0
+            if (rl::IsKeyDown(rl::KeyboardKey::W) or rl::IsKeyDown(rl::KeyboardKey::UP)) -1.0
+            else if (rl::IsKeyDown(rl::KeyboardKey::S) or rl::IsKeyDown(rl::KeyboardKey::DOWN)) 1.0
             else 0.0;
 
-        // Calculate Physics
-    	if
-            checkCollision(player.x, ball.x, player.y, ball.y, player.w, player.h, ball.r)
-            or checkCollision(cpu.x, ball.x, cpu.y, ball.y, cpu.w, cpu.h, ball.r
-        ) {
-    		ball.bx = -1.0 * ball.bx;
-    	}
+        if checkCollision(player.x, ball.x, player.y, ball.y, player.w, player.h, ball.r) {
+            ball.bx = Math::abs(ball.bx);
+        }
+        if checkCollision(cpu.x, ball.x, cpu.y, ball.y, cpu.w, cpu.h, ball.r) {
+            ball.bx = -Math::abs(ball.bx);
+        }
 
-    	if ball.x < 5 {
+        if ball.x < 5 {
             cpu.score = cpu.score + 1;
-    		ball.x = ((WIDTH)/2.0) - ball.r;
-    		ball.y = getSettingOrelse(ini.&, "ball", "start_y", 120);
-    		ball.bx = -5;
-    		
-    	}
+            ball.x = (WIDTH/2.0) - ball.r;
+            ball.y = getSettingOrelse(ini.&, "ball", "start_y", 120);
+            ball.bx = -1.0;
+        }
         else if ball.x > WIDTH - 5 {
             player.score = player.score + 1;
-    		ball.x = (WIDTH/2.0) - ball.r;
-    		ball.y = 120;
-    		ball.bx = 5;
-    	}
-    	if ball.y < 5 {
-    		ball.by = -ball.by;
-    	}
+            ball.x = (WIDTH/2.0) - ball.r;
+            ball.y = getSettingOrelse(ini.&, "ball", "start_y", 120);
+            ball.bx = 1.0;
+        }
+
+        if ball.y < 5 {
+            ball.by = Math::abs(ball.by);
+        }
         else if ball.y > HEIGHT - 5 {
-    		ball.by = -(ball.by);
-    	}
+            ball.by = -Math::abs(ball.by);
+        }
 
-    	ball.x = ball.x + Math::sign(ball.bx) * getSettingOrelse(ini.&, "ball", "velocity_x", cast(ball.x));
-    	ball.y = ball.y + Math::sign(ball.by) * getSettingOrelse(ini.&, "ball", "velocity_y", cast(ball.y));
+        let vx: float = Math::sign(ball.bx) * cast(getSettingOrelse(ini.&, "ball", "velocity_x", 5));
+        let vy: float = Math::sign(ball.by) * cast(getSettingOrelse(ini.&, "ball", "velocity_y", 5));
 
-        let bToCpu = ball.y - cpu.y;
-        let bToCpuDiffSign = Math::sign(bToCpu);
-        let cpuSpeed = getSettingOrelse(ini.&, "cpu", "speed", 5);
-        let vel: float = bToCpuDiffSign * cast(cpuSpeed);
-        cpu.y = cpu.y + cast(vel);
+        ball.x = ball.x + vx;
+        ball.y = ball.y + vy;
 
-        let pVel = direction * cast(getSettingOrelse(ini.&, "player", "speed", 4));
-        player.y = player.y + pVel;
+        let landingPos = if (vx > 0.0)
+            calculateLandingPosition((cpu.x - ball.r, HEIGHT - 10.0), (ball.x, ball.y - 5.0), (vx, vy)) + 5.0
+            else HEIGHT / 2.0;
 
-        // Draw
+        let cpuSpeed: float = cast(getSettingOrelse(ini.&, "cpu", "speed", 5));
+        let delta = landingPos - cpu.h / 2.0 - cpu.y;
+        let step = Math::max(float)(Math::min(float)(delta, cpuSpeed), -cpuSpeed);
+        cpu.y = Math::max(float)(Math::min(float)(cpu.y + step, HEIGHT - cpu.h), 0.0);
+
+        let pSpeed: float = cast(getSettingOrelse(ini.&, "player", "speed", 4));
+        player.y = Math::max(float)(Math::min(float)(player.y + direction * pSpeed, HEIGHT - player.h), 0.0);
+
         let pscore = switch String::toStrSentinel(u32)(player.score, 0, C::Allocator) {
             @Some -> |s| s,
             @None -> "<err>",
@@ -117,32 +117,37 @@ let main = fn (args: [][]u8) -> i32 {
             @None -> "<err>",
         };
 
-    	RayLib::BeginDrawing();
-            RayLib::ClearBackground(RayLib::Color::Black);
+        let debug = getSettingOrelse(ini.&, "game", "debug", 0) == 1;
 
-            RayLib::DrawRectangle(0, 0, cast(WIDTH/2), cast(HEIGHT), RayLib::Color::Black);
-            RayLib::DrawRectangle(cast(WIDTH/2), 0, cast(WIDTH/2), cast(HEIGHT), RayLib::Color::White);
-            RayLib::DrawRectangle(cast(player.x), cast(player.y), cast(player.w), cast(player.h), RayLib::Color::White);
-            RayLib::DrawRectangle(cast(cpu.x), cast(cpu.y), cast(cpu.w), cast(cpu.h), RayLib::Color::Black);
+        rl::BeginDrawing();
+            rl::ClearBackground(rl::Color::Black);
 
-            RayLib::DrawText(cast(pscore.ptr), as(u32, cast(WIDTH))/2 - 200, 30, 48, RayLib::Color::White);
-            RayLib::DrawText(cast(cscore.ptr), as(u32, cast(WIDTH))/2 + 200, 30, 48, RayLib::Color::Black);
+            rl::DrawRectangle(0, 0, cast(WIDTH/2), cast(HEIGHT), rl::Color::Black);
+            rl::DrawRectangle(cast(WIDTH/2), 0, cast(WIDTH/2), cast(HEIGHT), rl::Color::White);
+            rl::DrawRectangle(cast(player.x), cast(player.y), cast(player.w), cast(player.h), rl::Color::White);
+            rl::DrawRectangle(cast(cpu.x), cast(cpu.y), cast(cpu.w), cast(cpu.h), rl::Color::Black);
 
-            RayLib::DrawCircle(
+            rl::DrawText(cast(pscore.ptr), as(u32, cast(WIDTH))/2 - 200, 30, 48, rl::Color::White);
+            rl::DrawText(cast(cscore.ptr), as(u32, cast(WIDTH))/2 + 200, 30, 48, rl::Color::Black);
+
+            if debug {
+                rl::DrawCircle(cast(cpu.x), cast(landingPos), ball.r, rl::Color::Red);
+            }
+
+            rl::DrawCircle(
                 cast(ball.x),
                 cast(ball.y),
                 ball.r,
-                if (ball.x < (WIDTH/2)) RayLib::Color::White
-                else RayLib::Color::Black
+                if (ball.x < (WIDTH/2)) rl::Color::White
+                else rl::Color::Black
             );
-                
-    	RayLib::EndDrawing();
+        rl::EndDrawing();
 
         C::Allocator.dealloc(u8)(pscore);
         C::Allocator.dealloc(u8)(cscore);
     }
 
-    RayLib::CloseWindow();
+    rl::CloseWindow();
     return 0;
 };
 
@@ -159,9 +164,15 @@ let getSettingOrelse = fn (ini: *INI::INI, section: []u8, value: []u8, orelse: u
     return orelse;
 };
 
-/*
- * Helpers
- */
+let calculateLandingPosition = fn (size: rl::Vector2, pos: rl::Vector2, vel: rl::Vector2) -> float {
+    let t      = (size.x - pos.x) / vel.x;
+    let y      = pos.y + vel.y * t;
+    let period = 2.0 * size.y;
+
+    let m = Math::mod(float)(Math::mod(float)(y, period) + period, period);
+
+    return if (m > size.y) period - m else m;
+};
 
 let checkCollision = fn (
     x1: float,
@@ -170,9 +181,9 @@ let checkCollision = fn (
     y2: float,
     w1: float,
     h1: float,
-    r: float
+    r : float,
 ) -> bool {
     return
         (x1 <= x2 + r and y1 <= y2 + r)
-        and (x2 <= x1 + w1 and y2 <= y1 + h1);
+        and (x2 - r <= x1 + w1 and y2 - r <= y1 + h1);
 };

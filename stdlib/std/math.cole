@@ -14,6 +14,16 @@ pub let min = fn (T: type) -> *fn (T, T) -> T {
     };
 };
 
+pub let mod = fn (T: type) -> *fn (T, T) -> T {
+    return switch typeInfo(T) {
+        @Float -> fmodf,
+        @CDouble -> fmod,
+        else -> fn (a: T, b: T) -> T {
+            return a % b;
+        }
+    };
+};
+
 pub let abs = fn (val: float) -> float {
     return sign(val) * val;
 };
@@ -21,3 +31,10 @@ pub let abs = fn (val: float) -> float {
 pub let sign = fn (val: float) -> float {
     return if (val > 0) 1 else -1;
 };
+
+pub let floor = fn (val: float) -> float {
+    return as(u32, cast(val));
+};
+
+let fmodf = #(@extern) fn (a: float, b: float) -> float { };
+let fmod  = #(@extern) fn (a: c_double, b: c_double) -> c_double { };

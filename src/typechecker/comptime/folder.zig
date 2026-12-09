@@ -403,6 +403,9 @@ pub fn determineComptimeReturnTypeDirect(
     const prevc = self.setFlag(.InComptimeCall, true);
     defer _ = self.setFlag(.InComptimeCall, prevc);
 
+    const prevv = self.setFlag(.Volatile, true);
+    defer _ = self.setFlag(.Volatile, prevv);
+
     try self.typechecker.executer.stack.push(.{
         .body = &.{},
         .data = .{ .block = {} },
@@ -467,6 +470,9 @@ pub fn determineComptimeReturnType(
 
     const prevc = self.setFlag(.InComptimeCall, true);
     defer _ = self.setFlag(.InComptimeCall, prevc);
+
+    const prevv = self.setFlag(.Volatile, true);
+    defer _ = self.setFlag(.Volatile, prevv);
 
     const func = self.getValue(try self.eval(functionExpr, null)).Function;
 

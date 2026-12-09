@@ -3153,7 +3153,24 @@ pub fn typecheckBinary(self: *Typechecker, extraPtr: defines.OpaquePtr, _: ?Type
 
             break :res comptime Comptime.Folder.Builtin.Type("bool");
         },
-        .Plus, .Minus, .Slash, .Star, .Modulo => {
+        .Modulo => {
+            if (!self.isInt(lhs)) {
+                self.report("Non-integer type '{s}' on the left hand side of modulo operation.", .{
+                    try self.typeName(self.arena.allocator(), lhs),
+                });
+                break :res Error.ArithmeticOnNonNumericType;
+            }
+
+            if (!self.isInt(rhs)) {
+                self.report("Non-integer type '{s}' on the right hand side of modulo operation.", .{
+                    try self.typeName(self.arena.allocator(), rhs),
+                });
+                break :res Error.ArithmeticOnNonNumericType;
+            }
+
+            break :res self.coerce(lhs, rhs);
+        },
+        .Plus, .Minus, .Slash, .Star => {
             // @Important TODO: allow pointer arithmetic on C style pointers.
 
             if (!(self.isInt(lhs) or self.isFloat(lhs))) {
