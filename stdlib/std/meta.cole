@@ -1,3 +1,5 @@
+import builtin;
+
 pub let isMutable = fn (T: type) -> bool {
     return switch typeInfo(T) {
         @Struct -> |str| str.mutable,
@@ -31,4 +33,29 @@ pub let isMutable = fn (T: type) -> bool {
 
 pub let makeMutable = fn (T: type) -> type {
     return if (isMutable(T)) T else mut T;
+};
+
+pub let makeMutableDoppler = fn (T: type) -> type {
+    let info = switch typeInfo(T) {
+        @Struct -> |inf| inf,
+        @Union -> |inf| inf,
+        else -> compileError("Mutable doppler is only creatable for structs and unions."),
+    };
+
+    let fields: [info.fields.len]mut builtin::FieldInfo = undefined;
+
+    for 0..info.fields.len, |idx| {
+        fields[idx] = (
+            info.fields[idx].public,
+            info.fields[idx].name,
+            makeMutable(info.fields[idx].valueType),
+            info.fields[idx].isComptime,
+        );
+    }
+
+    return newType(switch typeInfo(T) {
+        @Union -> (@Union, (info.isTagged, info.tag, true, "", unsafeCast(fields[0..fields.len]), undefined)),
+        @Struct -> (@Struct, (true, "", unsafeCast(fields[0..fields.len]), (), info.isTuple)),
+        else -> unreachable(),
+    });
 };

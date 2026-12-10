@@ -1,5 +1,45 @@
+import std::io::stream;
+import std::fmt;
+import std;
+
 import extra::build::project;
 import extra::build::step;
 
 pub let Project = extra::build::project::Project;
 pub let Step    = extra::build::step::Step;
+
+pub let Settings = struct {
+    name: []u8,
+    version: []u8,
+    description: []u8,
+
+    cc: []u8,
+    cflags: [][]u8,
+
+    dependencies: []Dependency,
+};
+
+pub let Dependency = struct {
+    name: []u8,
+    action: []Action,
+    dirs: [][]u8,
+    artifacts: [][]u8,
+};
+
+pub let Action = union(enum) {
+    Command: struct {
+        file: []u8,
+        argv: [][]u8,
+    },
+    Script: *fn () -> std::Result(void, []u8),
+
+    pub let parse__ = fn (self: Action, out: std::io::stream::Input) -> Action {
+    };
+
+    pub let format__ = fn (self: Action, out: std::io::stream::Output) -> void {
+        switch self {
+            @Command -> |cmd| std::fmt::write("%", (typeOf(cmd)))((cmd), out);
+            else -> _ = out.writebuffer("<script>");
+        }
+    };
+};

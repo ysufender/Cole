@@ -10,6 +10,35 @@ let OStream = Stream::Output;
 let Malloc = Allocator::Allocator;
 let Formatter = fn (T: type) -> type { return *fn (T, OStream) -> void; };
 
+pub let CustomFormattable = fn (T: type) -> bool {
+    let info = typeInfo(T);
+
+    switch info {
+        @Struct -> { }
+        @Union -> { }
+        @Enum -> { }
+        else -> return false;
+    }
+
+    let defs = switch info {
+        @Struct -> |str| str.definitions,
+        @Enum -> |str| str.definitions,
+        @Union -> |str| str.definitions,
+        else -> unreachable(),
+    };
+
+    for defs, |def| {
+        if
+            String::equals(def.name, "format__")
+            and (def.valueType == *fn (T, Stream::Output) -> void)
+        {
+            return true;
+        }
+    }
+
+    return false;
+};
+
 pub let format = fn (T: type) -> Formatter(T) {
     return formatWith(T, false);
 };
@@ -36,11 +65,13 @@ let formatWith = fn (T: type, quote: bool) -> Formatter(T) {
         @Bool     -> return fn (arg: bool, out: OStream) -> void {
             _ = Stream::Output::writebuffer(out, if (arg) "true" else "false");
         };
-        @Array    -> return formatArray(T, quote);
-        @Struct   -> return formatStruct(T, quote);
-        @Union    -> return formatUnion(T, quote);
+        @Array    -> return formatArray(T);
+        @Struct   -> return formatStruct(T);
+        @Union    -> return formatUnion(T);
         @Enum     -> return formatEnum(T);
+        @Function -> return formatFunction(T);
         else      -> {
+            compileLog(typeName(T));
             compileError("Runtime formatting is not possible with this type.");
         }
     }
@@ -199,7 +230,7 @@ let formatPtr = fn (T: type, quote: bool) -> Formatter(T) {
             }
         }
         else if info.size == @Slice {
-            formatArray(T, quote)(_ptr, out);
+            formatArray(T)(_ptr, out);
         }
         else {
             let ptr: usize = unsafeCast(_ptr);
@@ -282,7 +313,8 @@ let formatFloat = fn (T: type) -> Formatter(T) {
     };
 };
 
-let formatArray = fn (T: type, quote: bool) -> Formatter(T) {
+let formatArray = fn (T: type) -> Formatter(T) {
+    let quote = true;
     return fn (arr: T, out: OStream) -> void {
         _ = Stream::Output::write(out, '[');
         for 0..arr.len, |idx| {
@@ -297,30 +329,36 @@ let formatArray = fn (T: type, quote: bool) -> Formatter(T) {
     };
 };
 
-let formatStruct = fn (T: type, quote: bool) -> Formatter(T) {
+let formatStruct = fn (T: type) -> Formatter(T) {
+    let quote = true;
     let info = typeInfo(T).Struct;
 
-    return fn (str: T, out: OStream) -> void {
-        _ = Stream::Output::writebuffer(out, "{ ");
-        for #(@inline) 0..info.fields.len, |i| {
-            let fld = info.fields[i];
+    return
+        if (CustomFormattable(T)) T::format__
+        else fn (str: T, out: OStream) -> void {
+            _ = Stream::Output::writebuffer(out, "{ ");
+            for #(@inline) 0..info.fields.len, |i| {
+                let fld = info.fields[i];
 
-            _ = Stream::Output::write(out, '.');
-            _ = Stream::Output::writebuffer(out, fld.name);
-            _ = Stream::Output::writebuffer(out, " = ");
+                _ = Stream::Output::write(out, '.');
+                _ = Stream::Output::writebuffer(out, fld.name);
+                _ = Stream::Output::writebuffer(out, " = ");
 
-            formatWith(fld.valueType, quote)(field(str, fld.name), out);
+                formatWith(fld.valueType, quote)(field(str, fld.name), out);
 
-            if i < info.fields.len - 1 {
-                _ = Stream::Output::writebuffer(out, ", ");
+                if i < info.fields.len - 1 {
+                    _ = Stream::Output::writebuffer(out, ", ");
+                }
             }
-        }
-        _ = Stream::Output::writebuffer(out, " }");
-    };
+            _ = Stream::Output::writebuffer(out, " }");
+        };
 };
 
-let formatUnion = fn (T: type, quote: bool) -> Formatter(T) {
+let formatUnion = fn (T: type) -> Formatter(T) {
+    let quote = true;
     let info = typeInfo(T).Union;
+
+    if CustomFormattable(T) { return T::format__; }
 
     if !info.isTagged {
         compileError("Can't format untagged union.");
@@ -351,6 +389,8 @@ let formatUnion = fn (T: type, quote: bool) -> Formatter(T) {
 let formatEnum = fn (T: type) -> Formatter(T) {
     let info = typeInfo(T).Enum;
 
+    if CustomFormattable(T) { return T::format__; }
+
     let fieldMap: [info.fields.len]mut []u8 = undefined;
     for 0..info.fields.len, |i| {
         fieldMap[i] = info.fields[i].name;
@@ -362,5 +402,11 @@ let formatEnum = fn (T: type) -> Formatter(T) {
         };
 
         write("@%", ([]u8))((static::EnumFieldStrings[as(u32, cast(enm))]), out);
+    };
+};
+
+let formatFunction = fn (T: type) -> Formatter(T) {
+    return fn (func: T, out: OStream) -> void {
+        _ = out.writebuffer("<function>");
     };
 };

@@ -12,6 +12,35 @@ let Opt = std::Option;
 
 let Parser = fn (T: type) -> type { return *fn (Allocator, Stream::Input) -> Opt(T); };
 
+pub let CustomParsable = fn (T: type) -> bool {
+    let info = typeInfo(T);
+
+    switch info {
+        @Struct -> { }
+        @Union -> { }
+        @Enum -> { }
+        else -> return false;
+    }
+
+    let defs = switch info {
+        @Struct -> |str| str.definitions,
+        @Enum -> |str| str.definitions,
+        @Union -> |str| str.definitions,
+        else -> unreachable(),
+    };
+
+    for defs, |def| {
+        if
+            String::equals(def.name, "parse__")
+            and (def.valueType == *fn (T, Stream::Output) -> void)
+        {
+            return true;
+        }
+    }
+
+    return false;
+};
+
 pub let parse = fn (T: type) -> Parser(T) {
     return switch typeInfo(T) {
         @Any -> compileError("Unsupported type."),
@@ -526,6 +555,10 @@ let parseFloat = fn (T: type) -> Parser(T) {
 let parseEnum = fn (T: type) -> Parser(T) {
     let enumInfo = typeInfo(T).Enum;
 
+    if CustomParsable(T) {
+        return T::parse__;
+    }
+
     return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
         if !accept(in, '@') { return none(T); }
 
@@ -581,47 +614,55 @@ let parseArray = fn (T: type) -> Parser(T) {
 let parseStruct = fn (T: type) -> Parser(T) {
     let structInfo = typeInfo(T).Struct;
 
+    if CustomParsable(T) {
+        return T::parse__;
+    }
+
     return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
-        let res: std::meta::makeMutable(T) = undefined;
+        let res: std::meta::makeMutableDoppler(T) = undefined;
         if !accept(in, '{') { return none(T); }
 
         for #(@inline) 0..structInfo.fields.len, |i| {
             let fld = structInfo.fields[i];
 
             if i > 0 and !accept(in, ',') {
-                freeFirst(T, i)(gpa, res);
+                freeFirst(typeOf(res), i)(gpa, res);
                 return none(T);
             }
             if !accept(in, '.') or !acceptWord(in, fld.name) or !accept(in, '=') {
-                freeFirst(T, i)(gpa, res);
+                freeFirst(typeOf(res), i)(gpa, res);
                 return none(T);
             }
 
             let v = parse(fld.valueType)(gpa, in);
             if v.tag == @None {
-                freeFirst(T, i)(gpa, res);
+                freeFirst(typeOf(res), i)(gpa, res);
                 return none(T);
             }
             field(res, fld.name) = v.Some;
         }
 
         if !accept(in, '}') {
-            freeFirst(T, structInfo.fields.len)(gpa, res);
+            freeFirst(typeOf(res), structInfo.fields.len)(gpa, res);
             return none(T);
         }
-        return (@Some, res);
+        return (@Some, as(*T, cast(res.&)).*);
     };
 };
 
 let parseUnion = fn (T: type) -> Parser(T) {
     let unionInfo = typeInfo(T).Union;
 
+    if CustomParsable(T) {
+        return T::parse__;
+    }
+
     if !unionInfo.isTagged {
         compileError("Can't parse untagged union.");
     }
 
     return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
-        let res: std::meta::makeMutable(T) = undefined;
+        let res: std::meta::makeMutableDoppler(T) = undefined;
         if !accept(in, '{') or !accept(in, '.') { return none(T); }
 
         for #(@inline) 1..unionInfo.fields.len, |i| {
@@ -645,10 +686,9 @@ let parseUnion = fn (T: type) -> Parser(T) {
                 }
 
                 res.tag = cast(i - 1);
-                return (@Some, res);
+                return (@Some, as(*T, cast(res.&)).*);
             }
         }
         return none(T);
     };
 };
-
