@@ -173,20 +173,25 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
     };
 
     if (context.settings.hasFlag("--run")) {
-        const res = std.process.run(allocator, context.io, .{
-            .argv = std.mem.concat(allocator, []const u8, &.{ &.{ output }, context.settings.runArgs }) catch return Error.AllocatorFailure,
-        }) catch return Error.RunError;
+        if (context.settings.buildInfo.target != .Executable) {
+            common.log.warn(context.log, "Use of '--run' flag with non-executable target.", .{});
+        }
+        else {
+            const res = std.process.run(allocator, context.io, .{
+                .argv = std.mem.concat(allocator, []const u8, &.{ &.{ output }, context.settings.runArgs }) catch return Error.AllocatorFailure,
+            }) catch return Error.RunError;
 
-        var wbuf = std.mem.zeroes([512]u8);
-        const stdout = std.Io.File.stdout();
-        var writer = stdout.writer(context.io, &wbuf);
-        writer.interface.writeAll(res.stdout) catch return Error.IOError;
-        writer.flush() catch return Error.IOError;
+            var wbuf = std.mem.zeroes([512]u8);
+            const stdout = std.Io.File.stdout();
+            var writer = stdout.writer(context.io, &wbuf);
+            writer.interface.writeAll(res.stdout) catch return Error.IOError;
+            writer.flush() catch return Error.IOError;
 
-        const stderr = std.Io.File.stderr();
-        writer = stderr.writer(context.io, &wbuf);
-        writer.interface.writeAll(res.stderr) catch return Error.IOError;
-        writer.flush() catch return Error.IOError;
+            const stderr = std.Io.File.stderr();
+            writer = stderr.writer(context.io, &wbuf);
+            writer.interface.writeAll(res.stderr) catch return Error.IOError;
+            writer.flush() catch return Error.IOError;
+        }
     }
 }
 

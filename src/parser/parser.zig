@@ -547,7 +547,7 @@ fn variable(self: *Parser, public: bool) StatementResult {
     const start: defines.OpaquePtr = @intCast(self.extra.items.len);
     self.extra.append(self.allocator(), signature) catch return error.AllocatorFailure;
     self.extra.append(self.allocator(), expr) catch return error.AllocatorFailure;
-    // @Reserved do not remove
+    // @Note used to store the declPtr of the statement.
     self.extra.append(self.allocator(), 0) catch return error.AllocatorFailure;
 
     const result = try self.alloc(Statement);

@@ -72,7 +72,11 @@ pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.Compi
     tcc.tcc_set_error_func(state, null, tccErrCallback);
 
     // Set output type
-    if (tcc.tcc_set_output_type(state, tcc.TCC_OUTPUT_EXE) == -1) {
+    if (tcc.tcc_set_output_type(state, switch (context.settings.buildInfo.target) {
+        .Executable => tcc.TCC_OUTPUT_EXE,
+        .Shared => tcc.TCC_OUTPUT_DLL,
+        .Static => tcc.TCC_OUTPUT_OBJ,
+    }) == -1) {
         report("Failed to set output type.");
         return Error.BackendError;
     }
@@ -115,10 +119,23 @@ pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.Compi
     }
 
     // Finalize
-    const outFile = outDir.createFile(context.io, context.settings.outputFile, .{})
+    const outputFileName = std.fmt.allocPrint(allocator, "{s}{s}{s}", .{
+        switch (context.settings.buildInfo.target) {
+            .Executable => "",
+            .Static, .Shared => "lib",
+        },
+        context.settings.outputFile,
+        switch (context.settings.buildInfo.target) {
+            .Executable => "",
+            .Shared => if (context.settings.buildInfo.platform == .Windows) ".dll" else ".so",
+            .Static => ".a",
+        }
+    }) catch return Error.AllocatorFailure;
+
+    const outFile = outDir.createFile(context.io, outputFileName, .{})
         catch return Error.IOError;
     outFile.close(context.io);
-    const output = outDir.realPathFileAlloc(context.io, context.settings.outputFile, allocator)
+    const output = outDir.realPathFileAlloc(context.io, outputFileName, allocator)
         catch return Error.AllocatorFailure;
     if (tcc.tcc_output_file(state, output) == -1) {
         report("Failed to link sources.");

@@ -1664,7 +1664,10 @@ fn evalEnumType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Value
         .expr = expr,
     }, 0)).?;
 
-    const ownScope = self.getFlag(.InComptimeCall) and self.needsOwnScope(oldScope);
+    const ownScope =
+        self.needsOwnScope(oldScope)
+        and (self.getFlag(.InComptimeCall) or self.currentInstantiation != null);
+
     if (ownScope) {
         const newScope = try self.typechecker.symbols.scopes.addOne(self.typechecker.arena.allocator());
         self.typechecker.symbols.scopes.set(newScope, self.typechecker.symbols.scopes.get(oldScope));
@@ -1764,7 +1767,10 @@ fn evalStructType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Val
         .expr = expr,
     }, 0)).?;
 
-    const ownScope = self.getFlag(.InComptimeCall) and self.needsOwnScope(oldScope);
+    const ownScope =
+        self.needsOwnScope(oldScope)
+        and (self.getFlag(.InComptimeCall) or self.currentInstantiation != null);
+
     if (ownScope) {
         const newScope = try self.typechecker.symbols.scopes.addOne(self.typechecker.arena.allocator());
         self.typechecker.symbols.scopes.set(newScope, self.typechecker.symbols.scopes.get(oldScope));
@@ -1935,7 +1941,10 @@ fn evalUnionType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Valu
         .expr = expr,
     }, 0)).?;
 
-    const ownScope = self.getFlag(.InComptimeCall) and self.needsOwnScope(oldScope);
+    const ownScope =
+        self.needsOwnScope(oldScope)
+        and (self.getFlag(.InComptimeCall) or self.currentInstantiation != null);
+
     if (ownScope) {
         const newScope = try self.typechecker.symbols.scopes.addOne(self.typechecker.arena.allocator());
         self.typechecker.symbols.scopes.set(newScope, self.typechecker.symbols.scopes.get(oldScope));
@@ -2498,28 +2507,36 @@ pub fn evalBuildInfo(self: *Folder, extraPtr: defines.OpaquePtr) Error!Comptime.
             .Fields = Fields: {
                 const start: u32 = @intCast(self.memory.items.len);
                 _ = try self.appendValue(.{
+                    .Bool = self.typechecker.context.settings.buildInfo.isDebug
+                });
+                _ = try self.appendValue(.{
                     .Enum = .{
-                        .Type = typeInfo.fields[0].valueType,
+                        .Type = typeInfo.fields[1].valueType,
                         .Value = @intFromEnum(self.typechecker.context.settings.buildInfo.optimization),
                     },
                 });
                 _ = try self.appendValue(.{
                     .Enum = .{
-                        .Type = typeInfo.fields[1].valueType,
+                        .Type = typeInfo.fields[2].valueType,
                         .Value = @intFromEnum(self.typechecker.context.settings.buildInfo.backend),
                     },
                 });
                 _ = try self.appendValue(.{
                     .Enum = .{
-                        .Type = typeInfo.fields[2].valueType,
+                        .Type = typeInfo.fields[3].valueType,
+                        .Value = @intFromEnum(self.typechecker.context.settings.buildInfo.target),
+                    },
+                });
+                _ = try self.appendValue(.{
+                    .Enum = .{
+                        .Type = typeInfo.fields[4].valueType,
                         .Value = @intFromEnum(self.typechecker.context.settings.buildInfo.platform),
                     },
                 });
 
-
                 break :Fields .{
                     .start = start,
-                    .end = start + 3,
+                    .end = start + 5,
                 };
             },
         }

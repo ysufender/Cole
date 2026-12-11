@@ -14,9 +14,17 @@ pub let Platform = enum {
     Unix,
 };
 
+pub let Target = enum {
+    Static,
+    Shared,
+    Executable,
+};
+
 pub let BuildInfo = struct {
+    isDebug: bool,
     optimization: Optimization,
     backend: Backend,
+    target: Target,
     platform: Platform,
 };
 

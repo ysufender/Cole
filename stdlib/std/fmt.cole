@@ -401,7 +401,18 @@ let formatEnum = fn (T: type) -> Formatter(T) {
             pub let EnumFieldStrings = fieldMap;
         };
 
-        write("@%", ([]u8))((static::EnumFieldStrings[as(u32, cast(enm))]), out);
+        let value = as(u32, cast(enm));
+
+        for 0..info.fields.len, |idx| {
+            let field = info.fields[idx];
+
+            if (field.value == value) {
+                write("@%", ([]u8))((static::EnumFieldStrings[idx]), out);
+                return;
+            }
+        }
+
+        write("%", (u32))((value), out);
     };
 };
 

@@ -22,13 +22,13 @@ pub let Settings = fn (T: type) -> type {
         description: []u8,
 
         cc: []u8,
-        cflags: [][]u8,
+        cflags: mut [][]u8,
 
         as: []u8,
-        asflags: [][]u8,
+        asflags: mut [][]u8,
 
         ld: []u8,
-        ldflags: [][]u8,
+        ldflags: mut [][]u8,
 
         dependencies: []Dependency,
 

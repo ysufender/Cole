@@ -180,7 +180,7 @@ pub fn deinit(self: *Typechecker) void {
 }
 
 pub fn typecheck(self: *Typechecker, allocator: Allocator) Error!JIR {
-    if (!self.modules.getItem("root", .symbolPtrs).contains("main")) {
+    if (self.context.settings.buildInfo.target == .Executable and !self.modules.getItem("root", .symbolPtrs).contains("main")) {
         self.report("Couldn't find an entry point in the root module.", .{});
         return Error.MissingDefinition;
     }
@@ -236,6 +236,7 @@ pub fn typecheck(self: *Typechecker, allocator: Allocator) Error!JIR {
     defer self.folder.deinit();
 
     // @Note detect all top-level asms, they are not like imports.
+    if (false) // @Note was for the C backend, might use later
     {
         var iter = self.modules.modules.iterator();
         while (iter.next()) |module| {
@@ -258,25 +259,54 @@ pub fn typecheck(self: *Typechecker, allocator: Allocator) Error!JIR {
         }
     }
 
-    // @TODO:                                             This part is not really nice, fix it.
-    const mainPtr = self.symbols.lookup.get(.{ .scope = self.modules.modules.len - 1, .name = "main" }).?;
-    const mainDecl = self.symbols.getDecl(mainPtr);
+    if (self.context.settings.buildInfo.target == .Executable) {
+        // @TODO:                                             This part is not really nice, fix it.
+        const mainPtr = self.symbols.lookup.get(.{ .scope = self.modules.modules.len - 1, .name = "main" }).?;
+        const mainDecl = self.symbols.getDecl(mainPtr);
 
-    if (mainDecl.public) {
-        self.report("Expected entry point 'main' to be private.", .{});
-        return Error.PublicEntryPoint;
+        if (mainDecl.public) {
+            self.report("Expected entry point 'main' to be private.", .{});
+            return Error.PublicEntryPoint;
+        }
+
+        const mainType = try self.typecheckDecl(mainPtr, entryPointID);
+        self.clearFlags();
+        if (mainType != entryPointID) {
+            const main = self.symbols.getDecl(mainPtr);
+            self.lastToken = main.token;
+            self.report("Unexpected type of entry point 'main'. Expected '{s}', received '{s}'", .{
+                try self.typeName(allocator, entryPointID),
+                try self.typeName(allocator, mainType),
+            });
+            return Error.TypeMismatch;
+        }
     }
+    else {
+        var miter = self.modules.modules.iterator();
+        while (miter.next()) |module| {
+            const ast = self.context.getAST(module.dataIndex);
+            self.currentFile = module.dataIndex;
 
-    const mainType = try self.typecheckDecl(mainPtr, entryPointID);
-    self.clearFlags();
-    if (mainType != entryPointID) {
-        const main = self.symbols.getDecl(mainPtr);
-        self.lastToken = main.token;
-        self.report("Unexpected type of entry point 'main'. Expected '{s}', received '{s}'", .{
-            try self.typeName(allocator, entryPointID),
-            try self.typeName(allocator, mainType),
-        });
-        return Error.TypeMismatch;
+            for (ast.statementMask) |id| {
+                const varDef = ast.statements.get(id);
+
+                if (varDef.type != .VariableDefinition) {
+                    continue;
+                }
+
+                const signature = ast.signatures.get(ast.extra[varDef.value]);
+                const exprPtr = ast.extra[varDef.value + 1];
+                const expected = try self.expectType(signature.type);
+
+                _ = try self.typecheckExpression(exprPtr, expected);
+                if (!self.hasMetadata(exprPtr, "@export")) {
+                    continue;
+                }
+
+                const declPtr = ast.extra[varDef.value + 2];
+                _ = try self.typecheckDecl(declPtr, expected);
+            }
+        }
     }
 
     var i: usize = 0;
@@ -538,6 +568,12 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
             if (std.mem.eql(u8, namespace, "root") and std.mem.eql(u8, newName, "main")) {
                 self.report("Main function can't be exported.", .{});
                 return Error.ExportOfMainFunction;
+            }
+            else if (!decl.public and self.hasMetadata(func.expr, "@export")) {
+                self.report("Attempt to export private function '{s}'", .{
+                    newName,
+                });
+                return Error.ExportOfPrivateFunction;
             }
 
             try self.builder.modifyInternedString(func.name, newName);

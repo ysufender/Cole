@@ -7,10 +7,17 @@ const Backend = @import("../codegen/backend.zig").Backend;
 
 pub const FlagSet = hashmap.HashMap([]const u8, void);
 
+pub const Target = enum {
+    Static,
+    Shared,
+    Executable,
+};
+
 pub const BuildInfo = struct {
     isDebug: bool,
     optimization: Optimize,
     backend: Backend,
+    target: Target,
     comptime platform: Platform = if (@import("builtin").target.os.tag == .windows) .Windows else .Unix,
 };
 

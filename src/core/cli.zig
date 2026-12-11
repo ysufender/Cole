@@ -69,6 +69,10 @@ const flags = std.StaticStringMap(Flag).initComptime(&(.{
 
     .{ "--no-comptime", .Flag },
 
+    .{ "--static", .Flag },
+    .{ "--shared", .Flag },
+    .{ "--executable", .Flag },
+
 } ++ if (common.debug.isDebug) .{
     .{ "--print-ast", .Flag },
     .{ "--print-ast-full", .Flag },
@@ -279,6 +283,10 @@ pub fn parseCLI(allocator: std.mem.Allocator, _args: std.process.Args, io: std.I
                         return Error.UnsupportedTarget;
                     },
                 },
+                .target =
+                    if (cliFlags.contains("--static")) .Static
+                    else if (cliFlags.contains("--shared")) .Shared
+                    else .Executable,
             },
             .maxErr = maxErr,
             .flags = cliFlags,
