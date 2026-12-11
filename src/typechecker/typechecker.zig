@@ -94,6 +94,7 @@ typeMap: TypeMap,
 anonTypes: AnonTypeList,
 declCache: DeclCache,
 exprCache: ExprCache,
+unrollKey: u64 = 0,
 
 anonFunctions: AnonFuncList,
 anonQueued: AnonQueue,
@@ -1172,6 +1173,7 @@ pub fn typecheckExpression(self: *Typechecker, expressionPtr: defines.Expression
     const instKey = self.folder.instKey();
     hasher.update(std.mem.asBytes(&self.executer.lastKey));
     hasher.update(std.mem.asBytes(&instKey));
+    hasher.update(std.mem.asBytes(&self.unrollKey));
     const unique = hasher.final();
 
     // const cacheKey: u128 = (@as(u128, key.file) << 64) | (@as(u128, key.expr) << 32) | self.folder.instKey();
@@ -2590,6 +2592,7 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
         self.folder.getFlag(.InComptimeCall)
         or decl.kind == .Parameter
         or decl.kind == .Capture
+        or (self.unrollKey != 0 and !decl.topLevel)
         or (
             self.folder.currentInstantiation != null
             and !decl.topLevel

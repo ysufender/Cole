@@ -955,7 +955,16 @@ fn inlineForLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser
     const endCount: usize = if (count == 0) 1 else count;
     const items = arena.alloc(JIR.Ptr, preCount + count + endCount) catch return Error.AllocatorFailure;
 
+    const prevUnroll = self.typechecker.unrollKey;
+    defer self.typechecker.unrollKey = prevUnroll;
+
     for (0..count) |k| {
+        var hasher = std.hash.Fnv1a_64.init();
+        hasher.update(std.mem.asBytes(&prevUnroll));
+        hasher.update(std.mem.asBytes(&captureDeclPtr));
+        hasher.update(std.mem.asBytes(&k));
+        self.typechecker.unrollKey = hasher.final();
+
         const base = try self.typechecker.folder.generateRandomNameString(.For);
         const checkName = try self.typechecker.builder.internString(
             std.fmt.allocPrint(arena, "{s}_Check", .{ base }) catch return Error.AllocatorFailure,

@@ -13,27 +13,39 @@ pub let Step    = extra::build::step::Step;
 
 let Allocator = std::memory::allocator::Allocator;
 
-pub let Settings = struct {
-    name: []u8,
-    version: []u8,
-    description: []u8,
+pub let Settings = fn (T: type) -> type {
+    return struct {
+        let Self = this();
 
-    cc: []u8,
-    cflags: [][]u8,
+        name: []u8,
+        version: []u8,
+        description: []u8,
 
-    dependencies: []Dependency,
+        cc: []u8,
+        cflags: [][]u8,
 
-    pub let fromConfigFile = fn (gpa: Allocator) -> std::Option(Settings) {
-        let res = File::Input::open(gpa, "build.cole.on", false);
-        switch res {
-            @Err -> return (@None, ());
-            @Ok -> { }
-        }
-        let in = res.Ok.stream();
+        as: []u8,
+        asflags: [][]u8,
 
-        let r = std::meta::parse::parse(Settings)(gpa, in);
-        _ = in.close();
-        return r;
+        ld: []u8,
+        ldflags: [][]u8,
+
+        dependencies: []Dependency,
+
+        extra: T,
+
+        pub let fromConfigFile = fn (gpa: Allocator) -> std::Option(Self) {
+            let res = File::Input::open(gpa, "build.cole.on", false);
+            switch res {
+                @Err -> return (@None, ());
+                @Ok -> { }
+            }
+            let in = res.Ok.stream();
+
+            let r = std::meta::parse::parse(Self)(gpa, in);
+            _ = in.close();
+            return r;
+        };
     };
 };
 
@@ -47,11 +59,4 @@ pub let Dependency = struct {
 pub let Action = struct {
     file: []u8,
     argv: [][]u8,
-
-    pub let format__ = fn (self: Action, out: std::io::stream::Output) -> void {
-        switch self {
-            @Command -> |cmd| std::fmt::write("%", (typeOf(cmd)))((cmd), out);
-            else -> _ = out.writebuffer("<script>");
-        }
-    };
 };
