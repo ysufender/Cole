@@ -1,5 +1,6 @@
 import std::io::stream as Stream;
 import std::memory::allocator;
+import std::string as String;
 import std::numeric;
 import std::ascii;
 import std::meta;

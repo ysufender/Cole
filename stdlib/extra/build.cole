@@ -1,3 +1,6 @@
+import std::memory::allocator;
+import std::io::file as File;
+import std::meta::parse;
 import std::io::stream;
 import std::fmt;
 import std;
@@ -8,6 +11,8 @@ import extra::build::step;
 pub let Project = extra::build::project::Project;
 pub let Step    = extra::build::step::Step;
 
+let Allocator = std::memory::allocator::Allocator;
+
 pub let Settings = struct {
     name: []u8,
     version: []u8,
@@ -17,6 +22,19 @@ pub let Settings = struct {
     cflags: [][]u8,
 
     dependencies: []Dependency,
+
+    pub let fromConfigFile = fn (gpa: Allocator) -> std::Option(Settings) {
+        let res = File::Input::open(gpa, "build.cole.on", false);
+        switch res {
+            @Err -> return (@None, ());
+            @Ok -> { }
+        }
+        let in = res.Ok.stream();
+
+        let r = std::meta::parse::parse(Settings)(gpa, in);
+        _ = in.close();
+        return r;
+    };
 };
 
 pub let Dependency = struct {
@@ -26,15 +44,9 @@ pub let Dependency = struct {
     artifacts: [][]u8,
 };
 
-pub let Action = union(enum) {
-    Command: struct {
-        file: []u8,
-        argv: [][]u8,
-    },
-    Script: *fn () -> std::Result(void, []u8),
-
-    pub let parse__ = fn (self: Action, out: std::io::stream::Input) -> Action {
-    };
+pub let Action = struct {
+    file: []u8,
+    argv: [][]u8,
 
     pub let format__ = fn (self: Action, out: std::io::stream::Output) -> void {
         switch self {
