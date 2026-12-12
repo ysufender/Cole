@@ -2,6 +2,7 @@ import std::memory::allocator;
 import std::io::file as File;
 import std::meta::parse;
 import std::io::stream;
+import std::debug;
 import std::fmt;
 import std;
 
@@ -12,6 +13,8 @@ pub let Project = extra::build::project::Project;
 pub let Step    = extra::build::step::Step;
 
 let Allocator = std::memory::allocator::Allocator;
+
+let print = std::debug::print("%", ([]u8));
 
 pub let Settings = fn (T: type) -> type {
     return struct {
@@ -35,7 +38,7 @@ pub let Settings = fn (T: type) -> type {
         extra: T,
 
         pub let fromConfigFile = fn (gpa: Allocator) -> std::Option(Self) {
-            let res = File::Input::open(gpa, "build.cole.on", false);
+            let res = File::Input::open(gpa, "build.cole.con", false);
             switch res {
                 @Err -> return (@None, ());
                 @Ok -> { }
@@ -56,7 +59,4 @@ pub let Dependency = struct {
     artifacts: [][]u8,
 };
 
-pub let Action = struct {
-    file: []u8,
-    argv: [][]u8,
-};
+pub let Action = extra::build::step::Action;

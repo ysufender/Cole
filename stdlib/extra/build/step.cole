@@ -60,7 +60,7 @@ pub let Step = struct {
 
         _ = self.actions.&.append(
             self.gpa,
-            (@Command, (act, owned))
+            (act, owned)
         );
 
         return self;
@@ -100,20 +100,12 @@ let Options = struct {
     pub let Default = Options(false);
 };
 
-let Action = union(enum) {
-    Command: struct {
-        file: []u8,
-        argv: [][]u8,
-    },
-    Script: *fn () -> std::Option([]u8),
+pub let Action = struct {
+    file: []u8,
+    argv: [][]u8,
 
     pub let execute = fn (self: Action, gpa: Allocator) -> std::Option([]u8) {
-        let err = switch self {
-            @Command -> |cmd| command(cmd.file, cmd.argv, gpa),
-            @Script -> |scr| scr(),
-        };
-
-        return err;
+        return command(self.file, self.argv, gpa);
     };
 
     let command = fn (cmd: []u8, argv: [][]u8, gpa: Allocator) -> std::Option([]u8) {
