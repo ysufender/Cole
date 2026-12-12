@@ -1036,7 +1036,9 @@ fn loop(
     if (loopType == .For) return self.forLoop(extraPtr, ast);
 
     const loopLabel = try self.typechecker.folder.generateRandomNameString(.Loop);
+    const previousLoop = self.lastLoop;
     self.lastLoop = loopLabel;
+    defer self.lastLoop = previousLoop;
 
     const startLabel = try self.typechecker.builder.internString(
         std.fmt.allocPrint(
