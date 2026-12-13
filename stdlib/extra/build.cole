@@ -55,6 +55,7 @@ pub let Settings = fn (T: type) -> type {
 pub let Dependency = struct {
     name: []u8,
     action: []Action,
+    dependOnFiles: [][]u8,
     dirs: [][]u8,
     artifacts: [][]u8,
 };

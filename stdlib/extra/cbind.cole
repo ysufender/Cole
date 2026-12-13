@@ -1,5 +1,6 @@
 import std::io::stream as Stream;
 import std::memory::allocator;
+import std::debug;
 import std;
 
 let Allocator = std::memory::allocator::Allocator;
@@ -384,11 +385,17 @@ pub let TypeSpec = struct {
     name: mut Name,
     isTypedef: mut bool,
     isStatic: mut bool,
+    isConst: mut bool,
     isUnsigned: mut bool,
     isSigned: mut bool,
     isShort: mut bool,
     longCount: mut u32,
     valid: mut bool,
+};
+
+pub let Pointers = struct {
+    depth: mut u32,
+    constMask: mut u32,
 };
 
 pub let TypedefEntry = struct {
@@ -405,6 +412,7 @@ pub let Parameter = struct {
     spec: mut TypeSpec,
     name: mut Name,
     pointerDepth: mut u32,
+    pointerConst: mut u32,
 };
 
 pub let Declaration = struct {
@@ -412,6 +420,7 @@ pub let Declaration = struct {
     isFunction: mut bool,
     isArray: mut bool,
     pointerDepth: mut u32,
+    pointerConst: mut u32,
     parameters: mut [32]mut Parameter,
     parameterCount: mut u32,
 };
@@ -739,6 +748,7 @@ let parserParseSpecifiers = fn (self: *mut Parser) -> TypeSpec {
     spec.name.len = 0;
     spec.isTypedef = false;
     spec.isStatic = false;
+    spec.isConst = false;
     spec.isUnsigned = false;
     spec.isSigned = false;
     spec.isShort = false;
@@ -775,8 +785,12 @@ let parserParseSpecifiers = fn (self: *mut Parser) -> TypeSpec {
             continue;
         }
 
-        if (parserTakeWord(self, "const")
-            or parserTakeWord(self, "volatile")
+        if (parserTakeWord(self, "const")) {
+            spec.isConst = true;
+            continue;
+        }
+
+        if (parserTakeWord(self, "volatile")
             or parserTakeWord(self, "restrict")
             or parserTakeWord(self, "__restrict")
             or parserTakeWord(self, "_Atomic"))
@@ -909,7 +923,7 @@ let parserParseSpecifiers = fn (self: *mut Parser) -> TypeSpec {
             continue;
         }
 
-        if (self.current.kind == @Identifier) {
+        if (self.current.kind == @Identifier and !sawBase) {
             let candidate = nameFromToken(self.current);
             let typedefIndex = parserFindTypedef(self, candidate);
 
@@ -927,7 +941,7 @@ let parserParseSpecifiers = fn (self: *mut Parser) -> TypeSpec {
                 continue;
             }
 
-            if (!sawBase and parserIsMacroIdentifier(self.current)) {
+            if (parserIsMacroIdentifier(self.current)) {
                 parserAdvance(self);
                 continue;
             }
@@ -947,20 +961,35 @@ let parserParseSpecifiers = fn (self: *mut Parser) -> TypeSpec {
     return spec;
 };
 
-let parserParsePointers = fn (self: *mut Parser) -> u32 {
-    let count: mut u32 = 0;
+let parserParsePointers = fn (self: *mut Parser) -> Pointers {
+    let result: mut Pointers = undefined;
+    result.depth = 0;
+    result.constMask = 0;
 
     while parserTakePunct(self, "*") {
-        count = count + 1;
+        result.depth = result.depth + 1;
 
-        while parserTakeWord(self, "const")
-            or parserTakeWord(self, "volatile")
-            or parserTakeWord(self, "restrict")
-            or parserTakeWord(self, "__restrict")
-        {}
+        while true {
+            if (parserTakeWord(self, "const")) {
+                if (result.depth <= 32) {
+                    let bit: u32 = 1;
+                    result.constMask = result.constMask | (bit << (result.depth - 1));
+                }
+                continue;
+            }
+
+            if (parserTakeWord(self, "volatile")
+                or parserTakeWord(self, "restrict")
+                or parserTakeWord(self, "__restrict"))
+            {
+                continue;
+            }
+
+            break;
+        }
     }
 
-    return count;
+    return result;
 };
 
 let parserSkipArraySuffix = fn (self: *mut Parser) -> bool {
@@ -1018,22 +1047,29 @@ let parserParseParameters = fn (
 
         let paramSpec = parserParseSpecifiers(self);
         if (!paramSpec.valid) {
-            self.errorMessage = "Expected a C parameter type.";
+            if (self.errorMessage.len == 0) {
+                self.errorMessage = "Expected a C parameter type.";
+            }
             return false;
         }
 
         let paramPointers = parserParsePointers(self);
 
-        if (paramSpec.base == @Void and paramPointers == 0 and parserTakePunct(self, ")")) {
-            return true;
+        if (paramSpec.base == @Void and paramPointers.depth == 0) {
+            if (parserTakePunct(self, ")")) {
+                return true;
+            }
         }
 
         let param: mut Parameter = undefined;
         param.spec = paramSpec;
-        param.pointerDepth = paramPointers;
+        param.pointerDepth = paramPointers.depth;
+        param.pointerConst = paramPointers.constMask;
         param.name.len = 0;
 
-        if (self.current.kind == @Identifier) {
+        let unnamed = parserIsPunct(self, ")") or parserIsPunct(self, ",");
+
+        if (!unnamed and self.current.kind == @Identifier) {
             param.name = nameFromToken(self.current);
             parserAdvance(self);
         }
@@ -1074,6 +1110,12 @@ let parserWriteBaseType = fn (
     self: *mut Parser,
     spec: TypeSpec
 ) -> bool {
+    if !spec.isConst and spec.base != @Void {
+        if !parserWrite(self, "mut ") {
+            return false;
+        }
+    }
+
     if (spec.base == @Void) {
         return parserWrite(self, "void");
     }
@@ -1149,7 +1191,8 @@ let parserWriteBaseType = fn (
 let parserWriteType = fn (
     self: *mut Parser,
     spec: TypeSpec,
-    pointerDepth: u32
+    pointerDepth: u32,
+    pointerConst: u32
 ) -> bool {
     if (pointerDepth == 0) {
         if (spec.base == @Struct or spec.base == @Union or spec.base == @OpaqueAlias) {
@@ -1159,18 +1202,24 @@ let parserWriteType = fn (
         return parserWriteBaseType(self, spec);
     }
 
-    if (pointerDepth == 1 and spec.base == @Char) {
-        return parserWrite(self, "mut [@c]c_char");
-    }
+    let level: mut u32 = pointerDepth;
 
-    if (!parserWrite(self, "mut ")) {
-        return false;
-    }
+    while level > 0 {
+        let pointeeConst: bool =
+            if (level == 1) spec.isConst
+            else ((pointerConst >> (level - 2)) & 1) != 0;
 
-    for 0..pointerDepth, |discard| {
-        if (!parserWrite(self, "*mut ")) {
+        let cPointer = level == 1 and (spec.base == @Char or spec.base == @Void);
+
+        if (!parserWrite(self, if (cPointer) "[@c]" else "*")) {
             return false;
         }
+
+        if (!pointeeConst and !parserWrite(self, "mut ")) {
+            return false;
+        }
+
+        level = level - 1;
     }
 
     return parserWriteBaseType(self, spec);
@@ -1233,7 +1282,7 @@ let parserEmitAlias = fn (
             if (!parserWrite(self, "pub let ")
                 or !parserWriteName(self, decl.name)
                 or !parserWrite(self, " = ")
-                or !parserWriteType(self, spec, decl.pointerDepth)
+                or !parserWriteType(self, spec, decl.pointerDepth, decl.pointerConst)
                 or !parserWrite(self, ";\n"))
             {
                 self.errorMessage = "Failed writing an aggregate pointer typedef.";
@@ -1283,7 +1332,7 @@ let parserEmitAlias = fn (
             return false;
         }
     }
-    else if (!parserWriteType(self, spec, decl.pointerDepth)) {
+    else if (!parserWriteType(self, spec, decl.pointerDepth, decl.pointerConst)) {
         return false;
     }
 
@@ -1322,7 +1371,7 @@ let parserEmitFunction = fn (
         }
 
         if (!parserWrite(self, ": ")
-            or !parserWriteType(self, param.spec, param.pointerDepth))
+            or !parserWriteType(self, param.spec, param.pointerDepth, param.pointerConst))
         {
             if (self.errorMessage.len == 0) {
                 self.errorMessage = "Failed translating a C parameter type.";
@@ -1332,7 +1381,7 @@ let parserEmitFunction = fn (
     }
 
     if (!parserWrite(self, ") -> ")
-        or !parserWriteType(self, spec, decl.pointerDepth)
+        or !parserWriteType(self, spec, decl.pointerDepth, decl.pointerConst)
         or !parserWrite(self, " { };\n"))
     {
         if (self.errorMessage.len == 0) {
@@ -1386,7 +1435,9 @@ let parserParseDeclaration = fn (self: *mut Parser) -> bool {
     let spec = parserParseSpecifiers(self);
 
     if (!spec.valid) {
-        self.errorMessage = "Expected C declaration specifiers. Preprocess the header and check unsupported macros.";
+        if (self.errorMessage.len == 0) {
+            self.errorMessage = "Expected C declaration specifiers. Preprocess the header and check unsupported macros.";
+        }
         return false;
     }
 
@@ -1398,8 +1449,11 @@ let parserParseDeclaration = fn (self: *mut Parser) -> bool {
     decl.name.len = 0;
     decl.isFunction = false;
     decl.isArray = false;
-    decl.pointerDepth = parserParsePointers(self);
     decl.parameterCount = 0;
+
+    let pointers = parserParsePointers(self);
+    decl.pointerDepth = pointers.depth;
+    decl.pointerConst = pointers.constMask;
 
     if (parserIsPunct(self, "(")) {
         self.errorMessage = "Parenthesized C declarators and function pointers are not supported yet.";

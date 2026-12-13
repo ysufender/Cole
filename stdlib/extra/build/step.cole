@@ -27,6 +27,17 @@ pub let Step = struct {
         return (name, DependencyList::empty, ActionList::empty, ActionList::empty, options, gpa);
     };
 
+    pub let fromDependency = fn (gpa: Allocator, dep: Build::Dependency) -> mut Step {
+        let self = init(gpa, dep.name, DefaultOptions)
+                   .dependOnFiles(dep.dependOnFiles);
+
+        for dep.action, |act| {
+            self = self.command(act.file, act.argv);
+        }
+
+        return self;
+    }; 
+
     pub let dependOnStep = fn (self: mut Step, dep: []u8) -> mut Step {
         _ = self.dependencies.&.append(self.gpa, (@Step, dep));
         return self;
