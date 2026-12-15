@@ -52,8 +52,8 @@ let formatWith = fn (T: type, quote: bool) -> Formatter(T) {
         @Integer  -> return formatInt(T, false);
         @CInt     -> return formatInt(T, false);
         @CUInt    -> return formatInt(T, false);
-        @CChar    -> return formatInt(T, false);
-        @CUChar   -> return formatInt(T, false);
+        @CChar    -> return formatChar(T, false);
+        @CUChar   -> return formatChar(T, false);
         @CLong    -> return formatInt(T, false);
         @CULong   -> return formatInt(T, false);
         @CShort   -> return formatInt(T, false);
@@ -149,57 +149,64 @@ pub let print = fn (fmt: []u8, T: type) -> *fn (T, OStream) -> void {
 /*
  * Private Implementations
  */
+let formatChar = fn (T: type) -> Formatter(T) {
+    return fn (char: T, out: OStream) -> void {
+        _ = Stream::Output::write(out, char);
+    };
+};
 
 let formatInt = fn (T: type, hex: bool) -> Formatter(T) {
     let divider = if (hex) 16 else 10;
 
-    return fn (num: T, out: OStream) -> void {
-        if hex {
-            _ = Stream::Output::writebuffer(out, "0x");
-        }
-
-        if Numeric::Signed::Check(T) {
-            let isSigned = if (Numeric::Unsigned::Check(T)) false else num < 0;
-            let tmp: mut any = num * (if (isSigned) -1 else 1);
-
-            if isSigned {
-                _ = Stream::Output::write(out, '-');
+    return
+        if (T == u8 or T == mut u8) formatChar(T)
+        else fn (num: T, out: OStream) -> void {
+            if hex {
+                _ = Stream::Output::writebuffer(out, "0x");
             }
 
-            let place: mut any = tmp - tmp + 1;
-            while tmp / place >= divider {
-                place = place * divider;
+            if Numeric::Signed::Check(T) {
+                let isSigned = if (Numeric::Unsigned::Check(T)) false else num < 0;
+                let tmp: mut any = num * (if (isSigned) -1 else 1);
+
+                if isSigned {
+                    _ = Stream::Output::write(out, '-');
+                }
+
+                let place: mut any = tmp - tmp + 1;
+                while tmp / place >= divider {
+                    place = place * divider;
+                }
+
+                while place > 0 {
+                    let digit = (tmp / place) % divider;
+                    let ch =
+                        if (hex and digit >= 10) 'A' + digit - 10
+                        else '0' + digit;
+
+                    _ = Stream::Output::write(out, ch);
+                    place = place / divider;
+                }
             }
+            else {
+                let tmp: mut any = num;
 
-            while place > 0 {
-                let digit = (tmp / place) % divider;
-                let ch =
-                    if (hex and digit >= 10) 'A' + digit - 10
-                    else '0' + digit;
+                let place: mut any = tmp - tmp + 1;
+                while tmp / place >= divider {
+                    place = place * divider;
+                }
 
-                _ = Stream::Output::write(out, ch);
-                place = place / divider;
+                while place > 0 {
+                    let digit = (tmp / place) % divider;
+                    let ch =
+                        if (hex and digit >= 10) 'A' + digit - 10
+                        else '0' + digit;
+
+                    _ = Stream::Output::write(out, ch);
+                    place = place / divider;
+                }
             }
-        }
-        else {
-            let tmp: mut any = num;
-
-            let place: mut any = tmp - tmp + 1;
-            while tmp / place >= divider {
-                place = place * divider;
-            }
-
-            while place > 0 {
-                let digit = (tmp / place) % divider;
-                let ch =
-                    if (hex and digit >= 10) 'A' + digit - 10
-                    else '0' + digit;
-
-                _ = Stream::Output::write(out, ch);
-                place = place / divider;
-            }
-        }
-    };
+        };
 };
 
 let formatString = fn (str: []u8, out: OStream) -> void {

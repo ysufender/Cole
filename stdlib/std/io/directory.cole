@@ -1,9 +1,3 @@
-code "
-#header_start
-#   include <dirent.h>
-#header_end
-";
-
 import std::memory::allocator;
 import std::c::memory;
 import std::memory;
@@ -23,8 +17,7 @@ pub let Dir = struct {
         name: []u8,
         type: EntryType,
         
-        pub let deinit = fn (self: Entry, gpa: Allocator) -> void {
-        };
+        pub let deinit = fn (self: Entry, gpa: Allocator) -> void { };
     };
 
     pub let Iterator = struct {
