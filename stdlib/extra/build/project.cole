@@ -4,6 +4,7 @@ import std::memory::allocator;
 import std::io::memorystream;
 import std::io::file as File;
 import std::meta::parse;
+import std::string;
 import std::debug;
 import std::hash;
 import std::fmt;
@@ -124,10 +125,12 @@ let OkPayload = struct {
         for step.dependencies.items, |dep| {
             switch dep {
                 @Step -> {
-                    let count = toBuild.items.len;
                     let err = self.resolve(dep.Step, toBuild, acc, visited);
-                    if err.tag == @Some { return (@Some, err.Some); }
-                    if count != toBuild.items.len {
+                    if err.tag == @Some {
+                        return (@Some, err.Some);
+                    }
+
+                    if containsStep(toBuild.items, dep.Step) {
                         willBuild = true;
                     }
                 }
@@ -150,49 +153,95 @@ let OkPayload = struct {
     };
 };
 
+
 let isModified = fn (gpa: Allocator, path: []u8) -> bool {
-    let current = File::getInfo(path);
-
-    let buffer: [512]mut u8 = #(@noComptime) undefined;
-    let memstr = MemoryStream::init(buffer[0..512]);
-    let stream = memstr.&.ostream();
-
-    std::fmt::write("build/.cache/%", ([]u8))((path), stream);
-    let cachePath = memstr.&.slice();
-
-    let cached: mut File::Info = (0);
-    switch File::Input::open(gpa, cachePath, false) {
-        @Ok -> |cacheFile| {
-            let cacheStream = cacheFile.stream();
-            cached = switch std::meta::parse::parse(File::Info)(gpa, cacheStream) { @Some -> |m| m, else -> current };
-        }
-        else -> { }
-    }
-
-    if current.neq(cached) {
+    if !File::exists(gpa, path) {
         return true;
     }
 
-    return false;
-}; 
+    let current = File::getInfo(path);
+
+    let pathHash = std::hash::hash([]u8, std::hash::FNV1a64)(path);
+
+    let buffer: [64]mut u8 = #(@noComptime) undefined;
+    let memstr = MemoryStream::init(buffer[0..64]);
+    let stream = memstr.&.ostream();
+
+    std::fmt::write("build/.cache-%", (usize))((pathHash), stream);
+    let cachePath = memstr.&.slice();
+
+    switch File::Input::open(gpa, cachePath, false) {
+        @Ok -> |cacheFile| {
+            let cacheStream = cacheFile.stream();
+
+            let parsed = std::meta::parse::parse(File::Info)(
+                gpa,
+                cacheStream
+            );
+
+            _ = cacheStream.close();
+
+            switch parsed {
+                @Some -> |cached| {
+                    return current.neq(cached);
+                }
+                else -> return true;
+            }
+        }
+        else -> return true;
+    }
+
+    unreachable();
+};
 
 let touch = fn (gpa: Allocator, step: *Build::Step) -> void {
     for step.dependencies.items, |dep| {
-        if dep.tag == @Step {
-            continue;
+        switch dep {
+            @Step -> continue;
+            @File -> {
+                if !File::exists(gpa, dep.File) {
+                    continue;
+                }
+
+                let current = File::getInfo(dep.File);
+                let pathHash = std::hash::hash([]u8, std::hash::FNV1a64)(dep.File);
+
+                let buffer: [64]mut u8 = #(@noComptime) undefined;
+                let memstr = MemoryStream::init(buffer[0..64]);
+                let stream = memstr.&.ostream();
+
+                std::fmt::write("build/.cache-%", (usize))((pathHash), stream);
+                let cachePath = memstr.&.slice();
+
+                switch File::Output::open(gpa, cachePath, false, false) {
+                    @Some -> |cacheFile| {
+                        let cacheStream = cacheFile.stream();
+
+                        _ = std::fmt::write(
+                            "%",
+                            (File::Info)
+                        )((current), cacheStream);
+
+                        _ = cacheStream.close();
+                    }
+                    else -> {
+                        std::debug::print(
+                            "Warning: Could not write cache for '%'",
+                            ([]u8)
+                        )((dep.File));
+                    }
+                }
+            }
         }
-
-        let current = File::getInfo(dep.File);
-
-        let buffer: [512]mut u8 = #(@noComptime) undefined;
-        let memstr = MemoryStream::init(buffer[0..512]);
-        let stream = memstr.&.ostream();
-
-        std::fmt::write("build/.cache/%", ([]u8))((dep.File), stream);
-        let cachePath = memstr.&.slice();
-        let cacheFile = File::Output::open(gpa, cachePath, false, false).Some;
-        let cacheStream = cacheFile.stream();
-        std::fmt::write("%", (File::Info))((current), cacheStream);
-        _ = cacheStream.close();
     }
+};
+
+
+let containsStep = fn (items: [][]u8, name: []u8) -> bool {
+    for items, |item| {
+        if std::string::equals(item, name) {
+            return true;
+        }
+    }
+    return false;
 };

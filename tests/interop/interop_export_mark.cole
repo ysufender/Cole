@@ -6,7 +6,7 @@ let pi = fn (n: c_long) -> void {
     Console::log(String::intToStr(n, C::Allocator));
 };
 
-let exportedFn = #(@export) fn (x: i32) -> i32 { return x + 1; };
+pub let exportedFn = #(@export) fn (x: i32) -> i32 { return x + 1; };
 
 let main = fn (args: [][]u8) -> i32 {
     pi(exportedFn(1));

@@ -8,7 +8,7 @@ const assert = std.debug.assert;
 
 const Resolver = @import("resolver.zig");
 const TypeID = types.TypeID;
-const JIR = backend.C.JIR;
+const JIR = @import("../codegen/c/jir.zig");
 
 pub const Folder = @import("comptime/folder.zig");
 pub const Executer = @import("comptime/executer.zig");

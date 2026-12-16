@@ -2,7 +2,7 @@ import std::io::console as Console;
 import std::string as String;
 import std::c as C;
 
-let pf = fn (f: float) -> void {
+let pf = fn (f: f32) -> void {
     Console::log(String::floatToStr(f, C::Allocator));
 };
 

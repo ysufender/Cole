@@ -14,10 +14,26 @@ pub let min = fn (T: type) -> *fn (T, T) -> T {
     };
 };
 
-pub let abs = fn (val: float) -> float {
+pub let mod = fn (T: type) -> *fn (T, T) -> T {
+    return switch typeInfo(T) {
+        @Float -> |f| if (f.size == 32) fmodf else if (f.size == 64) fmod else compileError("No fmod implementation for this float size."),
+        else -> fn (a: T, b: T) -> T {
+            return a % b;
+        }
+    };
+};
+
+pub let abs = fn (val: f32) -> f32 {
     return sign(val) * val;
 };
 
-pub let sign = fn (val: float) -> float {
+pub let sign = fn (val: f32) -> f32 {
     return if (val > 0) 1 else -1;
 };
+
+pub let floor = fn (val: f32) -> f32 {
+    return as(u32, cast(val));
+};
+
+let fmodf = #(@extern) fn (a: f32, b: f32) -> f32 { };
+let fmod  = #(@extern) fn (a: f64, b: f64) -> f64 { };

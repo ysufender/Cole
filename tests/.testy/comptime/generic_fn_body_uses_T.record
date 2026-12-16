@@ -1,2 +1,2 @@
 body i32: ok
-body float: ok
+body f32: ok

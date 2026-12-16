@@ -9,13 +9,13 @@ let Copy = fn (T: type) -> *fn(T)->T {
 
 let main = fn (args: [][]u8) -> i32 {
     let i = Copy(i32)(4);
-    let f = Copy(float)(0.25);
+    let f = Copy(f32)(0.25);
 
     if i == 4 {
         Console::log("body i32: ok");
     }
     if f == 0.25 {
-        Console::log("body float: ok");
+        Console::log("body f32: ok");
     }
     return 0;
 };

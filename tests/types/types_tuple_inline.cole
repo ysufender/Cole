@@ -1,6 +1,6 @@
 import std::io::console as Console;
 
-let T: type = (i32, u32, float);
+let T: type = (i32, u32, f32);
 
 let main = fn (args: [][]u8) -> i32 {
     Console::log(typeName(T));

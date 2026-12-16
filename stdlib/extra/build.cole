@@ -1,5 +1,63 @@
+import std::memory::allocator;
+import std::io::file as File;
+import std::meta::parse;
+import std::io::stream;
+import std::debug;
+import std::fmt;
+import std;
+
 import extra::build::project;
 import extra::build::step;
 
 pub let Project = extra::build::project::Project;
 pub let Step    = extra::build::step::Step;
+
+let Allocator = std::memory::allocator::Allocator;
+
+let print = std::debug::print("%", ([]u8));
+
+pub let Settings = fn (T: type) -> type {
+    return struct {
+        let Self = this();
+
+        name: []u8,
+        version: []u8,
+        description: []u8,
+
+        cc: []u8,
+        cflags: mut [][]u8,
+
+        as: []u8,
+        asflags: mut [][]u8,
+
+        ld: []u8,
+        ldflags: mut [][]u8,
+
+        dependencies: []Dependency,
+
+        extra: T,
+
+        pub let fromConfigFile = fn (gpa: Allocator) -> std::Option(Self) {
+            let res = File::Input::open(gpa, "build.cole.con", false);
+            switch res {
+                @Err -> return (@None, ());
+                @Ok -> { }
+            }
+            let in = res.Ok.stream();
+
+            let r = std::meta::parse::parse(Self)(gpa, in);
+            _ = in.close();
+            return r;
+        };
+    };
+};
+
+pub let Dependency = struct {
+    name: []u8,
+    action: []Action,
+    dependOnFiles: [][]u8,
+    dirs: [][]u8,
+    artifacts: [][]u8,
+};
+
+pub let Action = extra::build::step::Action;

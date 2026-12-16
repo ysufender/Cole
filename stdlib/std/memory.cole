@@ -1,5 +1,20 @@
 import std::comparator as Eql;
+import std::debug;
 import std;
+
+pub let endsWith = fn (T: type) -> *fn ([]T, []T) -> bool {
+    return fn (haystack: []T, needle: []T) -> bool {
+        if needle.len > haystack.len { return false; }
+
+        for 0..needle.len, |off| {
+            if !Eql::generic(T)(needle[off], haystack[haystack.len - needle.len + off]) {
+                return false;
+            }
+        }
+
+        return true;
+    };
+};
 
 pub let find = fn (T: type) -> *fn ([]T, T) -> std::Option(u32) {
     return fn (haystack: []T, needle: T) -> std::Option(u32) {

@@ -27,6 +27,17 @@ pub let Step = struct {
         return (name, DependencyList::empty, ActionList::empty, ActionList::empty, options, gpa);
     };
 
+    pub let fromDependency = fn (gpa: Allocator, dep: Build::Dependency) -> mut Step {
+        let self = init(gpa, dep.name, DefaultOptions)
+                   .dependOnFiles(dep.dependOnFiles);
+
+        for dep.action, |act| {
+            self = self.command(act.file, act.argv);
+        }
+
+        return self;
+    }; 
+
     pub let dependOnStep = fn (self: mut Step, dep: []u8) -> mut Step {
         _ = self.dependencies.&.append(self.gpa, (@Step, dep));
         return self;
@@ -60,7 +71,7 @@ pub let Step = struct {
 
         _ = self.actions.&.append(
             self.gpa,
-            (@Command, (act, owned))
+            (act, owned)
         );
 
         return self;
@@ -100,20 +111,12 @@ let Options = struct {
     pub let Default = Options(false);
 };
 
-let Action = union(enum) {
-    Command: struct {
-        file: []u8,
-        argv: [][]u8,
-    },
-    Script: *fn () -> std::Option([]u8),
+pub let Action = struct {
+    file: []u8,
+    argv: [][]u8,
 
     pub let execute = fn (self: Action, gpa: Allocator) -> std::Option([]u8) {
-        let err = switch self {
-            @Command -> |cmd| command(cmd.file, cmd.argv, gpa),
-            @Script -> |scr| scr(),
-        };
-
-        return err;
+        return command(self.file, self.argv, gpa);
     };
 
     let command = fn (cmd: []u8, argv: [][]u8, gpa: Allocator) -> std::Option([]u8) {
@@ -124,7 +127,7 @@ let Action = union(enum) {
                 _ = stdout.writebuffer(res.stdout);
                 res.deinit(gpa);
 
-                if res.exitCode != 0 {
+                if res.exitCode > 0 {
                     return (@Some, "Error during command execution.");
                 }
             }

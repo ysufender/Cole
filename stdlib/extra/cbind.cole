@@ -1,0 +1,3315 @@
+import std::io::stream as Stream;
+import std::memory::allocator;
+import std;
+
+let Allocator = std::memory::allocator::Allocator;
+
+pub let TokenKind = enum {
+    End,
+    Identifier,
+    Number,
+    StringLiteral,
+    CharacterLiteral,
+    Punctuation,
+    Invalid,
+};
+
+pub let CBase = enum {
+    Invalid,
+    Void,
+    Bool,
+    Char,
+    Int,
+    Int128,
+    Float,
+    Double,
+    Size,
+    Named,
+    Struct,
+    Union,
+    Enum,
+    OpaqueAlias,
+    FunctionPointer,
+};
+
+let List = fn (T: type) -> type {
+    return struct {
+        items: mut []mut T,
+        len: mut u32,
+        capacity: mut u32,
+
+        let Self = this();
+
+        pub let init = fn (self: *mut Self, gpa: Allocator, capacity: u32) -> bool {
+            self.len = 0;
+            self.capacity = capacity;
+
+            switch Allocator::alloc(T)(gpa, capacity) {
+                @Ok -> |memory| {
+                    self.items = memory;
+                    return true;
+                }
+                @Err -> {
+                    return false;
+                }
+            }
+
+            unreachable();
+        };
+
+        pub let push = fn (self: *mut Self, gpa: Allocator, item: T) -> bool {
+            if self.len >= self.capacity {
+                let newCapacity = if (self.capacity == 0) 8 else self.capacity * 2;
+
+                switch Allocator::realloc(T)(gpa, self.items, newCapacity) {
+                    @Ok -> |memory| {
+                        self.items = memory;
+                        self.capacity = newCapacity;
+                    }
+                    @Err -> {
+                        return false;
+                    }
+                }
+            }
+
+            self.items[self.len] = item;
+            self.len = self.len + 1;
+            return true;
+        };
+
+        pub let deinit = fn (self: *mut Self, gpa: Allocator) -> void {
+            if self.capacity > 0 {
+                Allocator::dealloc(T)(gpa, self.items);
+            }
+        };
+    };
+};
+
+pub let Chars = struct {
+    pub let isDigit = fn (ch: u8) -> bool {
+        return ch >= '0' and ch <= '9';
+    };
+
+    pub let isAlpha = fn (ch: u8) -> bool {
+        return (ch >= 'a' and ch <= 'z') or (ch >= 'A' and ch <= 'Z');
+    };
+
+    pub let isIdentifierStart = fn (ch: u8) -> bool {
+        return isAlpha(ch) or ch == '_' or ch == '$';
+    };
+
+    pub let isIdentifierContinue = fn (ch: u8) -> bool {
+        return isIdentifierStart(ch) or isDigit(ch);
+    };
+
+    pub let isWhitespace = fn (ch: u8) -> bool {
+        return ch == ' ' or ch == '\t' or ch == '\r' or ch == '\n' or ch == 11 or ch == 12;
+    };
+};
+
+pub let Token = struct {
+    kind: mut TokenKind,
+    text: mut [128]mut u8,
+    len: mut u32,
+    line: mut u32,
+    column: mut u32,
+
+    pub let equals = fn (self: Token, text: []u8) -> bool {
+        if self.len != text.len {
+            return false;
+        }
+
+        for 0..text.len, |i| {
+            if self.text[i] != text[i] {
+                return false;
+            }
+        }
+
+        return true;
+    };
+};
+
+pub let Name = struct {
+    bytes: mut [128]mut u8,
+    len: mut u32,
+
+    pub let empty = fn () -> Name {
+        let name: mut Name = undefined;
+        name.len = 0;
+        return name;
+    };
+
+    pub let fromToken = fn (token: Token) -> Name {
+        let name: mut Name = undefined;
+        name.len = 0;
+
+        if token.len > 128 {
+            return name;
+        }
+
+        for 0..token.len, |i| {
+            name.bytes[i] = token.text[i];
+        }
+
+        name.len = token.len;
+        return name;
+    };
+
+    pub let appendText = fn (self: *mut Name, text: []u8) -> void {
+        for 0..text.len, |i| {
+            if self.len >= 128 {
+                return;
+            }
+            self.bytes[self.len] = text[i];
+            self.len = self.len + 1;
+        }
+    };
+
+    pub let appendDecimal = fn (self: *mut Name, value: usize) -> void {
+        let digits: mut [20]mut u8 = undefined;
+        let count: mut u32 = 0;
+        let number: mut usize = value;
+
+        if number == 0 {
+            digits[0] = '0';
+            count = 1;
+        }
+        else {
+            while number > 0 {
+                digits[count] = cast(48 + (number % 10));
+                count = count + 1;
+                number = number / 10;
+            }
+        }
+
+        while count > 0 {
+            count = count - 1;
+            if self.len >= 128 {
+                return;
+            }
+            self.bytes[self.len] = digits[count];
+            self.len = self.len + 1;
+        }
+    };
+
+    pub let argument = fn (index: u32) -> Name {
+        let name: mut Name = undefined;
+        let wide: usize = cast(index);
+        name.len = 0;
+        appendText(name.&, "arg_");
+        appendDecimal(name.&, wide);
+        return name;
+    };
+
+    pub let anonymous = fn (index: u32) -> Name {
+        let name: mut Name = undefined;
+        let wide: usize = cast(index);
+        name.len = 0;
+        appendText(name.&, "__cbind_anon_");
+        appendDecimal(name.&, wide);
+        return name;
+    };
+
+    pub let equals = fn (a: Name, b: Name) -> bool {
+        if a.len != b.len {
+            return false;
+        }
+
+        for 0..a.len, |i| {
+            if a.bytes[i] != b.bytes[i] {
+                return false;
+            }
+        }
+
+        return true;
+    };
+
+    pub let is = fn (self: Name, text: []u8) -> bool {
+        if self.len != text.len {
+            return false;
+        }
+
+        for 0..text.len, |i| {
+            if self.bytes[i] != text[i] {
+                return false;
+            }
+        }
+
+        return true;
+    };
+};
+
+pub let Lexer = struct {
+    input: mut Stream::Input,
+
+    current: mut u8,
+    peek: mut u8,
+    hasCurrent: mut bool,
+    hasPeek: mut bool,
+    failed: mut bool,
+
+    line: mut u32,
+    column: mut u32,
+
+    pub let readPeek = fn (self: *mut Lexer) -> void {
+        switch self.input.read() {
+            @Ok -> |ch| {
+                self.peek = ch;
+                self.hasPeek = true;
+            }
+            @EOS -> {
+                self.hasPeek = false;
+            }
+            @Err -> {
+                self.hasPeek = false;
+                self.failed = true;
+            }
+        }
+    };
+
+    pub let advance = fn (self: *mut Lexer) -> void {
+        if !self.hasCurrent {
+            return;
+        }
+
+        if self.current == '\n' {
+            self.line = self.line + 1;
+            self.column = 1;
+        }
+        else {
+            self.column = self.column + 1;
+        }
+
+        if self.hasPeek {
+            self.current = self.peek;
+            self.hasCurrent = true;
+            self.hasPeek = false;
+            readPeek(self);
+        }
+        else {
+            self.hasCurrent = false;
+        }
+    };
+
+    pub let append = fn (token: *mut Token, ch: u8) -> bool {
+        if token.len >= 128 {
+            return false;
+        }
+
+        token.text[token.len] = ch;
+        token.len = token.len + 1;
+        return true;
+    };
+
+    pub let skipTrivia = fn (self: *mut Lexer) -> void {
+        while self.hasCurrent and !self.failed {
+            if Chars::isWhitespace(self.current) {
+                advance(self);
+            }
+            else if self.current == '#' {
+                // Preprocessor directives and GCC line markers are not C declarations.
+                while self.hasCurrent {
+                    if self.current == '\\' and self.hasPeek and self.peek == '\n' {
+                        advance(self);
+                        advance(self);
+                    }
+                    else if self.current == '\n' {
+                        advance(self);
+                        break;
+                    }
+                    else {
+                        advance(self);
+                    }
+                }
+            }
+            else if self.current == '/' and self.hasPeek and self.peek == '/' {
+                advance(self);
+                advance(self);
+
+                while self.hasCurrent and self.current != '\n' {
+                    advance(self);
+                }
+            }
+            else if self.current == '/' and self.hasPeek and self.peek == '*' {
+                advance(self);
+                advance(self);
+
+                let closed: mut bool = false;
+                while self.hasCurrent {
+                    if self.current == '*' and self.hasPeek and self.peek == '/' {
+                        advance(self);
+                        advance(self);
+                        closed = true;
+                        break;
+                    }
+                    advance(self);
+                }
+
+                if !closed {
+                    self.failed = true;
+                }
+            }
+            else {
+                break;
+            }
+        }
+    };
+
+    pub let init = fn (input: Stream::Input) -> mut Lexer {
+        let self: mut Lexer = undefined;
+
+        self.input = input;
+        self.current = 0;
+        self.peek = 0;
+        self.hasCurrent = false;
+        self.hasPeek = false;
+        self.failed = false;
+
+        self.line = 1;
+        self.column = 1;
+
+        switch input.read() {
+            @Ok -> |ch| {
+                self.current = ch;
+                self.hasCurrent = true;
+            }
+            @EOS -> {}
+            @Err -> self.failed = true;
+        }
+
+        if self.hasCurrent {
+            readPeek(self.&);
+        }
+
+        return self;
+    };
+
+    pub let isPair = fn (first: u8, second: u8) -> bool {
+        return (first == '-' and second == '>')
+            or (first == '+' and (second == '+' or second == '='))
+            or (first == '-' and (second == '-' or second == '='))
+            or (first == '*' and second == '=')
+            or (first == '/' and second == '=')
+            or (first == '%' and second == '=')
+            or (first == '=' and second == '=')
+            or (first == '!' and second == '=')
+            or (first == '<' and (second == '<' or second == '='))
+            or (first == '>' and (second == '>' or second == '='))
+            or (first == '&' and (second == '&' or second == '='))
+            or (first == '|' and (second == '|' or second == '='))
+            or (first == '^' and second == '=');
+    };
+
+    pub let next = fn (self: *mut Lexer) -> Token {
+        skipTrivia(self);
+
+        let token: mut Token = undefined;
+        token.len = 0;
+        token.line = self.line;
+        token.column = self.column;
+        token.kind = @End;
+
+        if self.failed {
+            token.kind = @Invalid;
+            return token;
+        }
+
+        if !self.hasCurrent {
+            token.kind = @End;
+            return token;
+        }
+
+        let ch = self.current;
+
+        if ch == '#' {
+            token.kind = @Invalid;
+            return token;
+        }
+
+        if Chars::isIdentifierStart(ch) {
+            token.kind = @Identifier;
+
+            while self.hasCurrent and Chars::isIdentifierContinue(self.current) {
+                if !append(token.&, self.current) {
+                    token.kind = @Invalid;
+                    return token;
+                }
+
+                advance(self);
+            }
+
+            return token;
+        }
+
+        if Chars::isDigit(ch) {
+            token.kind = @Number;
+
+            while self.hasCurrent {
+                let current = self.current;
+                let exponentSign =
+                    (current == '+' or current == '-')
+                    and token.len > 0
+                    and (
+                        token.text[token.len - 1] == 'e'
+                        or token.text[token.len - 1] == 'E'
+                        or token.text[token.len - 1] == 'p'
+                        or token.text[token.len - 1] == 'P'
+                    );
+
+                if !Chars::isIdentifierContinue(current) and current != '.' and !exponentSign {
+                    break;
+                }
+
+                if !append(token.&, current) {
+                    token.kind = @Invalid;
+                    return token;
+                }
+
+                advance(self);
+            }
+
+            return token;
+        }
+
+        if ch == '"' or ch == '\'' {
+            let quote = ch;
+            token.kind = if (quote == '"') @StringLiteral else @CharacterLiteral;
+
+            if !append(token.&, ch) {
+                token.kind = @Invalid;
+                return token;
+            }
+            advance(self);
+
+            let closed: mut bool = false;
+
+            while self.hasCurrent {
+                let current = self.current;
+
+                if !append(token.&, current) {
+                    token.kind = @Invalid;
+                    return token;
+                }
+                advance(self);
+
+                if current == '\\' {
+                    if !self.hasCurrent or !append(token.&, self.current) {
+                        token.kind = @Invalid;
+                        return token;
+                    }
+                    advance(self);
+                    continue;
+                }
+
+                if current == quote {
+                    closed = true;
+                    break;
+                }
+            }
+
+            if !closed {
+                token.kind = @Invalid;
+            }
+
+            return token;
+        }
+
+        token.kind = @Punctuation;
+        if !append(token.&, ch) {
+            token.kind = @Invalid;
+            return token;
+        }
+        advance(self);
+
+        if ch == '.' and self.hasCurrent and self.current == '.' {
+            if !append(token.&, self.current) {
+                token.kind = @Invalid;
+                return token;
+            }
+            advance(self);
+
+            if self.hasCurrent and self.current == '.' {
+                if !append(token.&, self.current) {
+                    token.kind = @Invalid;
+                    return token;
+                }
+                advance(self);
+            }
+
+            return token;
+        }
+
+        if self.hasCurrent and isPair(ch, self.current) {
+            if !append(token.&, self.current) {
+                token.kind = @Invalid;
+                return token;
+            }
+            advance(self);
+        }
+
+        return token;
+    };
+};
+
+pub let Attributes = struct {
+    bytes: mut [512]mut u8,
+    len: mut u32,
+    alignmentValue: mut u32,
+
+    pub let init = fn () -> Attributes {
+        let result: mut Attributes = undefined;
+        result.len = 0;
+        result.alignmentValue = 0;
+        return result;
+    };
+
+    pub let find = fn (self: Attributes, needle: []u8) -> i32 {
+        if needle.len == 0 or self.len < needle.len {
+            return -1;
+        }
+
+        for 0..self.len - needle.len + 1, |i| {
+            let matched: mut bool = true;
+            for 0..needle.len, |j| {
+                if self.bytes[i + j] != needle[j] {
+                    matched = false;
+                    break;
+                }
+            }
+            if matched {
+                return cast(i);
+            }
+        }
+
+        return -1;
+    };
+
+    pub let contains = fn (self: Attributes, needle: []u8) -> bool {
+        return find(self, needle) >= 0;
+    };
+
+    pub let alignment = fn (self: Attributes) -> u32 {
+        return self.alignmentValue;
+    };
+};
+
+pub let TypeSpec = struct {
+    base: mut CBase,
+    name: mut Name,
+    isTypedef: mut bool,
+    isStatic: mut bool,
+    isConst: mut bool,
+    isUnsigned: mut bool,
+    isSigned: mut bool,
+    isShort: mut bool,
+    longCount: mut u32,
+    valid: mut bool,
+    tagIndex: mut i32,
+
+    pub let init = fn () -> TypeSpec {
+        let spec: mut TypeSpec = undefined;
+        spec.base = @Invalid;
+        spec.name.len = 0;
+        spec.isTypedef = false;
+        spec.isStatic = false;
+        spec.isConst = false;
+        spec.isUnsigned = false;
+        spec.isSigned = false;
+        spec.isShort = false;
+        spec.longCount = 0;
+        spec.valid = false;
+        spec.tagIndex = -1;
+        return spec;
+    };
+
+    pub let isAggregate = fn (self: TypeSpec) -> bool {
+        return self.base == @Struct or self.base == @Union;
+    };
+};
+
+pub let Pointers = struct {
+    depth: mut u32,
+    constMask: mut u32,
+};
+
+pub let TypedefEntry = struct {
+    name: mut Name,
+    opaque: mut bool,
+    tagIndex: mut i32,
+    typeSpec: mut TypeSpec,
+    pointerDepth: mut u32,
+    arrayCount: mut usize,
+    hasTypeInfo: mut bool,
+};
+
+pub let Enumerator = struct {
+    name: mut Name,
+    value: isize,
+};
+
+pub let Field = struct {
+    spec: mut TypeSpec,
+    name: mut Name,
+    pointerDepth: mut u32,
+    pointerConst: mut u32,
+    isArray: mut bool,
+    arrayCount: mut u32,
+    attributes: mut Attributes,
+};
+
+let Typedefs = List(TypedefEntry);
+let Enumerators = List(Enumerator);
+let Fields = List(Field);
+
+// One entry per emitted definition (typedef, function or tag), recorded by
+// the first pass: true when the definition uses a type Cole cannot express.
+let Flags = List(bool);
+
+// The whole C source, buffered so it can be parsed twice.
+let Bytes = List(u8);
+
+pub let TagEntry = struct {
+    name: mut Name,
+    kind: mut CBase,
+    complete: mut bool,
+    emitted: mut bool,
+    fields: mut Fields,
+    attributes: mut Attributes,
+};
+
+let Tags = List(TagEntry);
+
+pub let Parameter = struct {
+    spec: mut TypeSpec,
+    name: mut Name,
+    pointerDepth: mut u32,
+    pointerConst: mut u32,
+    attributes: mut Attributes,
+};
+
+pub let Declaration = struct {
+    name: mut Name,
+    isFunction: mut bool,
+    isFunctionPointer: mut bool,
+    isArray: mut bool,
+    pointerDepth: mut u32,
+    pointerConst: mut u32,
+    functionPointerDepth: mut u32,
+    arrayCounts: mut [8]mut u32,
+    arrayDepth: mut u32,
+    parameters: mut [32]mut Parameter,
+    parameterCount: mut u32,
+    attributes: mut Attributes,
+    isVariadic: mut bool,
+};
+
+pub let Parser = struct {
+    lexer: mut Lexer,
+    current: mut Token,
+    gpa: mut Allocator,
+    output: mut Stream::Output,
+
+    typedefs: mut Typedefs,
+    tags: mut Tags,
+    enumerators: mut Enumerators,
+
+    errorMessage: mut []u8,
+
+    // Two-pass state. The first pass is a dry run that writes nothing and
+    // fills `flags`. The second pass streams the output and comments out
+    // every definition the first pass flagged.
+    flags: mut *mut Flags,
+    dryRun: mut bool,
+    commenting: mut bool,
+    atLineStart: mut bool,
+    chunkIndex: mut u32,
+    chunkUnsupported: mut bool,
+
+    pub let init = fn (
+        gpa: Allocator,
+        input: Stream::Input,
+        output: Stream::Output,
+        flags: *mut Flags,
+        dryRun: bool
+    ) -> std::Result(Parser, []u8) {
+        let self: mut Parser = undefined;
+
+        self.lexer = Lexer::init(input);
+        self.current = Lexer::next(self.lexer.&);
+        self.gpa = gpa;
+        self.output = output;
+        self.errorMessage = "";
+
+        self.flags = flags;
+        self.dryRun = dryRun;
+        self.commenting = false;
+        self.atLineStart = true;
+        self.chunkIndex = 0;
+        self.chunkUnsupported = false;
+
+        if !Typedefs::init(self.typedefs.&, gpa, 16) {
+            return (@Err, "Failed allocating the C typedef table.");
+        }
+
+        if !Tags::init(self.tags.&, gpa, 16) {
+            Typedefs::deinit(self.typedefs.&, gpa);
+            return (@Err, "Failed allocating the C tag table.");
+        }
+
+        if !Enumerators::init(self.enumerators.&, gpa, 16) {
+            Typedefs::deinit(self.typedefs.&, gpa);
+            Tags::deinit(self.tags.&, gpa);
+            return (@Err, "Failed allocating the C enumerator table.");
+        }
+
+        return (@Ok, self);
+    };
+
+    pub let deinit = fn (self: *mut Parser) -> void {
+        for 0..self.tags.len, |i| {
+            Fields::deinit(self.tags.items[i].fields.&, self.gpa);
+        }
+
+        Typedefs::deinit(self.typedefs.&, self.gpa);
+        Tags::deinit(self.tags.&, self.gpa);
+        Enumerators::deinit(self.enumerators.&, self.gpa);
+    };
+
+    pub let fail = fn (self: *mut Parser, message: []u8) -> bool {
+        self.errorMessage = message;
+        return false;
+    };
+
+    pub let failUnlessSet = fn (self: *mut Parser, message: []u8) -> bool {
+        if self.errorMessage.len == 0 {
+            self.errorMessage = message;
+        }
+        return false;
+    };
+
+    pub let advance = fn (self: *mut Parser) -> void {
+        self.current = Lexer::next(self.lexer.&);
+    };
+
+    pub let isWord = fn (self: *Parser, text: []u8) -> bool {
+        return self.current.kind == @Identifier and Token::equals(self.current, text);
+    };
+
+    pub let isPunct = fn (self: *Parser, text: []u8) -> bool {
+        return self.current.kind == @Punctuation and Token::equals(self.current, text);
+    };
+
+    pub let takeWord = fn (self: *mut Parser, text: []u8) -> bool {
+        if !isWord(self, text) {
+            return false;
+        }
+
+        advance(self);
+        return true;
+    };
+
+    pub let takePunct = fn (self: *mut Parser, text: []u8) -> bool {
+        if !isPunct(self, text) {
+            return false;
+        }
+
+        advance(self);
+        return true;
+    };
+
+    pub let atEnd = fn (self: *Parser) -> bool {
+        return self.current.kind == @End or self.current.kind == @Invalid;
+    };
+
+    pub let skipBalanced = fn (
+        self: *mut Parser,
+        opening: []u8,
+        closing: []u8
+    ) -> bool {
+        if !takePunct(self, opening) {
+            return false;
+        }
+
+        let depth: mut u32 = 1;
+
+        while depth > 0 {
+            if atEnd(self) {
+                return false;
+            }
+
+            if isPunct(self, opening) {
+                depth = depth + 1;
+            }
+            else if isPunct(self, closing) {
+                depth = depth - 1;
+            }
+
+            advance(self);
+        }
+
+        return true;
+    };
+
+    pub let skipToSemicolon = fn (self: *mut Parser) -> bool {
+        let parens: mut u32 = 0;
+        let brackets: mut u32 = 0;
+        let braces: mut u32 = 0;
+
+        while self.current.kind != @End and self.current.kind != @Invalid {
+            if isPunct(self, ";") and parens == 0 and brackets == 0 and braces == 0 {
+                advance(self);
+                return true;
+            }
+
+            if isPunct(self, "(") { parens = parens + 1; }
+            else if isPunct(self, ")") and parens > 0 { parens = parens - 1; }
+            else if isPunct(self, "[") { brackets = brackets + 1; }
+            else if isPunct(self, "]") and brackets > 0 { brackets = brackets - 1; }
+            else if isPunct(self, "{") { braces = braces + 1; }
+            else if isPunct(self, "}") and braces > 0 { braces = braces - 1; }
+
+            advance(self);
+        }
+
+        return false;
+    };
+
+    pub let run = fn (self: *mut Parser) -> std::Result(void, []u8) {
+        if !Emit::write(self, "import std::c;\n\n") {
+            return (@Err, "Failed writing the generated Cole import.");
+        }
+
+        while self.current.kind != @End {
+            if !Decl::parseDeclaration(self) {
+                _ = failUnlessSet(self, "Failed parsing C declaration.");
+                return (@Err, self.errorMessage);
+            }
+        }
+
+        for 0..self.tags.len, |i| {
+            if !Emit::tag(self, i) {
+                _ = failUnlessSet(self, "Failed emitting a C tag declaration.");
+                return (@Err, self.errorMessage);
+            }
+        }
+
+        return (@Ok, ());
+    };
+};
+
+pub let Symbols = struct {
+    pub let findTypedef = fn (self: *Parser, name: Name) -> i32 {
+        for 0..self.typedefs.len, |i| {
+            if Name::equals(self.typedefs.items[i].name, name) {
+                return cast(i);
+            }
+        }
+
+        return -1;
+    };
+
+    pub let registerTypedef = fn (
+        self: *mut Parser,
+        name: Name,
+        opaque: bool,
+        tagIndex: i32
+    ) -> bool {
+        let existing = findTypedef(self, name);
+
+        if existing >= 0 {
+            self.typedefs.items[existing].opaque = opaque;
+            self.typedefs.items[existing].tagIndex = tagIndex;
+            self.typedefs.items[existing].hasTypeInfo = false;
+            self.typedefs.items[existing].pointerDepth = 0;
+            self.typedefs.items[existing].arrayCount = 1;
+            return true;
+        }
+
+        let entry: mut TypedefEntry = undefined;
+        entry.name = name;
+        entry.opaque = opaque;
+        entry.tagIndex = tagIndex;
+        entry.pointerDepth = 0;
+        entry.arrayCount = 1;
+        entry.hasTypeInfo = false;
+        if !Typedefs::push(self.typedefs.&, self.gpa, entry) {
+            return Parser::fail(self, "Out of memory growing the C typedef table.");
+        }
+
+        return true;
+    };
+
+    pub let setTypedefType = fn (
+        self: *mut Parser,
+        name: Name,
+        spec: TypeSpec,
+        pointerDepth: u32,
+        arrayCount: usize
+    ) -> bool {
+        let index = findTypedef(self, name);
+        if index < 0 {
+            return Parser::fail(self, "Internal error: C typedef layout entry was not registered.");
+        }
+
+        self.typedefs.items[index].typeSpec = spec;
+        self.typedefs.items[index].pointerDepth = pointerDepth;
+        self.typedefs.items[index].arrayCount = arrayCount;
+        self.typedefs.items[index].hasTypeInfo = true;
+        return true;
+    };
+
+    pub let findTag = fn (self: *Parser, name: Name) -> i32 {
+        for 0..self.tags.len, |i| {
+            if Name::equals(self.tags.items[i].name, name) {
+                return cast(i);
+            }
+        }
+
+        return -1;
+    };
+
+    pub let tag = fn (self: *mut Parser, tagIndex: i32) -> *mut TagEntry {
+        let index: u32 = cast(tagIndex);
+        return self.tags.items[index].&;
+    };
+
+    pub let ensureTag = fn (
+        self: *mut Parser,
+        name: Name,
+        kind: CBase
+    ) -> i32 {
+        if name.len > 0 {
+            let existing = findTag(self, name);
+            if existing >= 0 {
+                return existing;
+            }
+        }
+
+        let entry: mut TagEntry = undefined;
+        entry.name = name;
+        entry.kind = kind;
+        entry.complete = false;
+        entry.emitted = false;
+        entry.attributes = Attributes::init();
+
+        if !Fields::init(entry.fields.&, self.gpa, 8) {
+            _ = Parser::fail(self, "Out of memory allocating C aggregate fields.");
+            return -1;
+        }
+
+        let index: i32 = cast(self.tags.len);
+        if !Tags::push(self.tags.&, self.gpa, entry) {
+            Fields::deinit(entry.fields.&, self.gpa);
+            _ = Parser::fail(self, "Out of memory growing the C tag table.");
+            return -1;
+        }
+
+        return index;
+    };
+
+    pub let appendTagField = fn (
+        self: *mut Parser,
+        tagIndex: i32,
+        field: Field
+    ) -> bool {
+        if tagIndex < 0 {
+            return Parser::fail(self, "Invalid C aggregate tag index.");
+        }
+
+        let entry = tag(self, tagIndex);
+        if !Fields::push(entry.fields.&, self.gpa, field) {
+            return Parser::fail(self, "Out of memory growing C aggregate fields.");
+        }
+
+        return true;
+    };
+
+    pub let findEnumerator = fn (self: *Parser, name: Name) -> i32 {
+        for 0..self.enumerators.len, |i| {
+            if Name::equals(self.enumerators.items[i].name, name) {
+                return cast(i);
+            }
+        }
+
+        return -1;
+    };
+
+    pub let registerEnumerator = fn (
+        self: *mut Parser,
+        name: Name,
+        value: isize
+    ) -> bool {
+        if findEnumerator(self, name) >= 0 {
+            return Parser::fail(self, "Duplicate C enumerator name.");
+        }
+
+        let entry: Enumerator = (name, value);
+        if !Enumerators::push(self.enumerators.&, self.gpa, entry) {
+            return Parser::fail(self, "Out of memory growing the C enumerator table.");
+        }
+
+        return true;
+    };
+};
+
+pub let Fold = struct {
+    pub let precedence = fn (token: Token) -> u32 {
+        if Token::equals(token, "|") { return 1; }
+        if Token::equals(token, "^") { return 2; }
+        if Token::equals(token, "&") { return 3; }
+        if Token::equals(token, "<<") or Token::equals(token, ">>") { return 4; }
+        if Token::equals(token, "+") or Token::equals(token, "-") { return 5; }
+        if Token::equals(token, "*") or Token::equals(token, "/")
+            or Token::equals(token, "%")
+        {
+            return 6;
+        }
+        return 0;
+    };
+
+    pub let fitsCInt = fn (value: isize) -> bool {
+        return value >= -2147483648 and value <= 2147483647;
+    };
+
+    pub let literal = fn (self: *mut Parser, value: *mut isize) -> bool {
+        if self.current.kind != @Number {
+            return false;
+        }
+
+        let token = self.current;
+        let base: mut isize = 10;
+        let position: mut u32 = 0;
+        let result: mut isize = 0;
+        let sawDigit: mut bool = false;
+        let sawSuffix: mut bool = false;
+
+        if token.len >= 2 and token.text[0] == '0'
+            and (token.text[1] == 'x' or token.text[1] == 'X')
+        {
+            base = 16;
+            position = 2;
+        }
+        else if token.len >= 2 and token.text[0] == '0'
+            and (token.text[1] == 'b' or token.text[1] == 'B')
+        {
+            base = 2;
+            position = 2;
+        }
+        else if token.len > 1 and token.text[0] == '0' {
+            base = 8;
+            position = 1;
+            sawDigit = true;
+        }
+
+        while position < token.len {
+            let ch = token.text[position];
+            let digit: mut isize = 0;
+            let isDigitCharacter: mut bool = false;
+
+            if ch >= '0' and ch <= '9' {
+                digit = cast(ch - '0');
+                isDigitCharacter = true;
+            }
+            else if ch >= 'a' and ch <= 'f' {
+                digit = cast(ch - 'a' + 10);
+                isDigitCharacter = true;
+            }
+            else if ch >= 'A' and ch <= 'F' {
+                digit = cast(ch - 'A' + 10);
+                isDigitCharacter = true;
+            }
+
+            if isDigitCharacter and !sawSuffix {
+                if digit >= base {
+                    return false;
+                }
+                if result > (0x7FFFFFFFFFFFFFFF - digit) / base {
+                    _ = Parser::fail(self, "Integer constant overflows during folding.");
+                    return false;
+                }
+                result = result * base + digit;
+                sawDigit = true;
+            }
+            else if ch == 'u' or ch == 'U' or ch == 'l' or ch == 'L' {
+                sawSuffix = true;
+            }
+            else {
+                return false;
+            }
+
+            position = position + 1;
+        }
+
+        if !sawDigit {
+            return false;
+        }
+
+        Parser::advance(self);
+        value.* = result;
+        return true;
+    };
+
+    pub let alignUp = fn (value: usize, alignment: u32) -> usize {
+        let wide: usize = cast(alignment);
+        if wide <= 1 {
+            return value;
+        }
+        let remainder = value % wide;
+        if remainder == 0 {
+            return value;
+        }
+        return value + (wide - remainder);
+    };
+
+    // x86_64 System V data model: LP64, 8-byte pointers, 16-byte long double.
+    pub let typeLayout = fn (
+        self: *mut Parser,
+        spec: TypeSpec,
+        pointerDepth: u32,
+        arrayCount: usize,
+        size: *mut usize,
+        alignment: *mut u32
+    ) -> bool {
+        if pointerDepth > 0 or spec.base == @FunctionPointer {
+            size.* = 8;
+            alignment.* = 8;
+            if arrayCount > 1 {
+                size.* = size.* * arrayCount;
+            }
+            return true;
+        }
+
+        if spec.base == @Named or spec.base == @OpaqueAlias {
+            let index = Symbols::findTypedef(self, spec.name);
+            if index < 0 or !self.typedefs.items[index].hasTypeInfo {
+                return Parser::fail(self, "Cannot fold sizeof/alignof for an unresolved C typedef.");
+            }
+            let entry = self.typedefs.items[index];
+            return typeLayout(
+                self,
+                entry.typeSpec,
+                entry.pointerDepth,
+                entry.arrayCount * arrayCount,
+                size,
+                alignment
+            );
+        }
+
+        if spec.base == @Void or spec.base == @Invalid {
+            return Parser::fail(self, "sizeof/alignof requires a complete object type.");
+        }
+
+        if spec.base == @Bool or spec.base == @Char {
+            size.* = 1;
+            alignment.* = 1;
+        }
+        else if spec.base == @Int128 {
+            size.* = 16;
+            alignment.* = 16;
+        }
+        else if spec.base == @Int {
+            if spec.isShort {
+                size.* = 2;
+                alignment.* = 2;
+            }
+            else if spec.longCount > 0 {
+                size.* = 8;
+                alignment.* = 8;
+            }
+            else {
+                size.* = 4;
+                alignment.* = 4;
+            }
+        }
+        else if spec.base == @Float {
+            size.* = 4;
+            alignment.* = 4;
+        }
+        else if spec.base == @Double {
+            if spec.longCount > 0 {
+                size.* = 16;
+                alignment.* = 16;
+            }
+            else {
+                size.* = 8;
+                alignment.* = 8;
+            }
+        }
+        else if spec.base == @Size {
+            size.* = 8;
+            alignment.* = 8;
+        }
+        else if spec.base == @Enum {
+            size.* = 4;
+            alignment.* = 4;
+        }
+        else if spec.base == @Struct or spec.base == @Union {
+            if spec.tagIndex < 0 {
+                return Parser::fail(self, "Cannot fold layout of an anonymous incomplete C aggregate.");
+            }
+
+            let tag = Symbols::tag(self, spec.tagIndex);
+            if !tag.complete {
+                return Parser::fail(self, "Cannot fold layout of an incomplete C aggregate.");
+            }
+
+            let packed = Attributes::contains(tag.attributes, "packed");
+            let aggregateAlignment: mut u32 = 1;
+            let runningSize: mut usize = 0;
+            let maximumSize: mut usize = 0;
+
+            for 0..tag.fields.len, |i| {
+                let field = tag.fields.items[i];
+                let fieldCount: usize = if (field.isArray) cast(field.arrayCount) else 1;
+                let fieldSize: mut usize = 0;
+                let fieldNaturalAlignment: mut u32 = 1;
+
+                if !typeLayout(
+                    self,
+                    field.spec,
+                    field.pointerDepth,
+                    fieldCount,
+                    fieldSize.&,
+                    fieldNaturalAlignment.&
+                ) {
+                    return false;
+                }
+
+                let fieldPacked = packed or Attributes::contains(field.attributes, "packed");
+                let explicitAlignment = Attributes::alignment(field.attributes);
+                let baseFieldAlignment: u32 =
+                    if (fieldPacked) 1 else fieldNaturalAlignment;
+                let fieldAlignment: u32 =
+                    if (explicitAlignment > baseFieldAlignment) explicitAlignment
+                    else baseFieldAlignment;
+
+                if fieldAlignment > aggregateAlignment {
+                    aggregateAlignment = fieldAlignment;
+                }
+
+                if tag.kind == @Union {
+                    if fieldSize > maximumSize {
+                        maximumSize = fieldSize;
+                    }
+                }
+                else {
+                    runningSize = alignUp(runningSize, fieldAlignment);
+                    runningSize = runningSize + fieldSize;
+                }
+            }
+
+            let explicitAggregateAlignment = Attributes::alignment(tag.attributes);
+            if explicitAggregateAlignment > aggregateAlignment {
+                aggregateAlignment = explicitAggregateAlignment;
+            }
+
+            if tag.kind == @Union {
+                size.* = alignUp(maximumSize, aggregateAlignment);
+            }
+            else {
+                size.* = alignUp(runningSize, aggregateAlignment);
+            }
+            alignment.* = aggregateAlignment;
+        }
+        else {
+            return Parser::fail(self, "Unsupported C type in sizeof/alignof expression.");
+        }
+
+        if arrayCount > 1 {
+            size.* = size.* * arrayCount;
+        }
+        return true;
+    };
+
+    pub let typeOperator = fn (
+        self: *mut Parser,
+        wantAlignment: bool,
+        value: *mut isize
+    ) -> bool {
+        if !Parser::takePunct(self, "(") {
+            return Parser::fail(self, "Expected '(' after sizeof/alignof.");
+        }
+
+        let attributes: mut Attributes = Attributes::init();
+        let spec = Decl::parseSpecifiers(self, attributes.&);
+        if !spec.valid {
+            return Parser::failUnlessSet(self, "Expected a C type inside sizeof/alignof.");
+        }
+
+        let pointers = Decl::parsePointers(self, attributes.&);
+        let totalArrayCount: mut usize = 1;
+        while Parser::isPunct(self, "[") {
+            let count: mut u32 = 0;
+            if !arrayCount(self, count.&) {
+                return Parser::failUnlessSet(self, "Expected a fixed-size array bound in sizeof/alignof type name.");
+            }
+            totalArrayCount = totalArrayCount * cast(count);
+        }
+        if !Parser::takePunct(self, ")") {
+            return Parser::fail(self, "Expected ')' after sizeof/alignof type name.");
+        }
+
+        let size: mut usize = 0;
+        let alignment: mut u32 = 0;
+        if !typeLayout(self, spec, pointers.depth, totalArrayCount, size.&, alignment.&) {
+            return false;
+        }
+
+        if wantAlignment {
+            value.* = cast(alignment);
+        }
+        else {
+            value.* = cast(size);
+        }
+        return true;
+    };
+
+    pub let expression = fn (
+        self: *mut Parser,
+        minimumPrecedence: u32,
+        value: *mut isize
+    ) -> bool {
+        let left: mut isize = 0;
+
+        if Parser::takePunct(self, "(") {
+            if !expression(self, 1, left.&) or !Parser::takePunct(self, ")") {
+                return false;
+            }
+        }
+        else if Parser::takePunct(self, "+") {
+            if !expression(self, 7, left.&) {
+                return false;
+            }
+        }
+        else if Parser::takePunct(self, "-") {
+            let operand: mut isize = 0;
+            if !expression(self, 7, operand.&) {
+                return false;
+            }
+            left = 0 - operand;
+        }
+        else if Parser::takePunct(self, "~") {
+            let operand: mut isize = 0;
+            if !expression(self, 7, operand.&) {
+                return false;
+            }
+            left = ~operand;
+        }
+        else if self.current.kind == @Identifier {
+            let isSizeof = Parser::isWord(self, "sizeof");
+            let isAlignof = Parser::isWord(self, "_Alignof")
+                or Parser::isWord(self, "alignof")
+                or Parser::isWord(self, "__alignof")
+                or Parser::isWord(self, "__alignof__");
+
+            if isSizeof or isAlignof {
+                Parser::advance(self);
+                if !typeOperator(self, isAlignof, left.&) {
+                    return false;
+                }
+            }
+            else {
+                let index = Symbols::findEnumerator(self, Name::fromToken(self.current));
+                if index < 0 {
+                    return Parser::fail(
+                        self,
+                        "Unknown name in constant expression: only previously declared enumerators and sizeof/alignof(type) are supported."
+                    );
+                }
+                left = self.enumerators.items[index].value;
+                Parser::advance(self);
+            }
+        }
+        else if !literal(self, left.&) {
+            return false;
+        }
+
+        while true {
+            let level = precedence(self.current);
+            if level == 0 or level < minimumPrecedence {
+                break;
+            }
+
+            let op = self.current;
+            Parser::advance(self);
+
+            let right: mut isize = 0;
+            if !expression(self, level + 1, right.&) {
+                return false;
+            }
+
+            if Token::equals(op, "|") {
+                left = left | right;
+            }
+            else if Token::equals(op, "^") {
+                left = left ^ right;
+            }
+            else if Token::equals(op, "&") {
+                left = left & right;
+            }
+            else if Token::equals(op, "<<") {
+                if right < 0 or right >= 64 { return false; }
+                let amount: usize = cast(right);
+                left = left << amount;
+            }
+            else if Token::equals(op, ">>") {
+                if right < 0 or right >= 64 { return false; }
+                let amount: usize = cast(right);
+                left = left >> amount;
+            }
+            else if Token::equals(op, "+") {
+                left = left + right;
+            }
+            else if Token::equals(op, "-") {
+                left = left - right;
+            }
+            else if Token::equals(op, "*") {
+                left = left * right;
+            }
+            else if Token::equals(op, "/") {
+                if right == 0 { return false; }
+                left = left / right;
+            }
+            else if Token::equals(op, "%") {
+                if right == 0 { return false; }
+                left = left % right;
+            }
+        }
+
+        value.* = left;
+        return true;
+    };
+
+    pub let arrayCount = fn (self: *mut Parser, count: *mut u32) -> bool {
+        if !Parser::takePunct(self, "[") {
+            return false;
+        }
+
+        let value: mut isize = 0;
+        if !expression(self, 1, value.&) or !Parser::takePunct(self, "]") {
+            return false;
+        }
+
+        if value <= 0 or value > 4294967295 {
+            return false;
+        }
+
+        count.* = unsafeCast(value);
+        return true;
+    };
+};
+
+pub let Decl = struct {
+    pub let appendAttributeToken = fn (
+        self: *mut Parser,
+        attributes: *mut Attributes
+    ) -> bool {
+        if Parser::atEnd(self) {
+            return false;
+        }
+
+        if attributes.len + self.current.len + 1 > 512 {
+            return Parser::fail(
+                self,
+                "GNU attributes exceed the 512-byte declaration storage limit."
+            );
+        }
+
+        for 0..self.current.len, |i| {
+            attributes.bytes[attributes.len] = self.current.text[i];
+            attributes.len = attributes.len + 1;
+        }
+
+        attributes.bytes[attributes.len] = ' ';
+        attributes.len = attributes.len + 1;
+        Parser::advance(self);
+        return true;
+    };
+
+    pub let parseGNUAttributes = fn (
+        self: *mut Parser,
+        attributes: *mut Attributes
+    ) -> bool {
+        while Parser::isWord(self, "__attribute__") {
+            if !appendAttributeToken(self, attributes) {
+                return false;
+            }
+
+            if !Parser::isPunct(self, "(") or !appendAttributeToken(self, attributes) {
+                return false;
+            }
+            if !Parser::isPunct(self, "(") or !appendAttributeToken(self, attributes) {
+                return false;
+            }
+
+            let depth: mut u32 = 2;
+            while depth > 0 {
+                if Parser::atEnd(self) {
+                    return false;
+                }
+
+                if Parser::isWord(self, "aligned") or Parser::isWord(self, "__aligned__") {
+                    if !appendAttributeToken(self, attributes) {
+                        return false;
+                    }
+
+                    if Parser::isPunct(self, "(") {
+                        if !appendAttributeToken(self, attributes) {
+                            return false;
+                        }
+
+                        let foldedAlignment: mut isize = 0;
+                        if !Fold::expression(self, 1, foldedAlignment.&) {
+                            return Parser::failUnlessSet(
+                                self,
+                                "GNU aligned attribute argument is not a foldable integer constant expression."
+                            );
+                        }
+                        if foldedAlignment <= 0 or foldedAlignment > 4294967295 {
+                            return Parser::fail(
+                                self,
+                                "GNU aligned attribute requires a positive x86_64 alignment."
+                            );
+                        }
+                        if !Parser::isPunct(self, ")")
+                            or !appendAttributeToken(self, attributes)
+                        {
+                            return Parser::fail(self, "Expected ')' after GNU aligned attribute argument.");
+                        }
+
+                        let alignmentValue: u32 = unsafeCast(foldedAlignment);
+                        if alignmentValue > attributes.alignmentValue {
+                            attributes.alignmentValue = alignmentValue;
+                        }
+                    }
+                    else {
+                        // GNU's argument-less aligned attribute uses the target's maximum alignment.
+                        if attributes.alignmentValue < 16 {
+                            attributes.alignmentValue = 16;
+                        }
+                    }
+                    continue;
+                }
+
+                if Parser::isPunct(self, "(") {
+                    depth = depth + 1;
+                }
+                else if Parser::isPunct(self, ")") {
+                    depth = depth - 1;
+                }
+
+                if !appendAttributeToken(self, attributes) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    };
+
+    pub let parseTagHead = fn (
+        self: *mut Parser,
+        spec: *mut TypeSpec,
+        attributes: *mut Attributes
+    ) -> bool {
+        if !parseGNUAttributes(self, attributes) {
+            return Parser::failUnlessSet(self, "Malformed or oversized GNU attribute.");
+        }
+
+        if self.current.kind == @Identifier {
+            spec.name = Name::fromToken(self.current);
+            Parser::advance(self);
+        }
+
+        if !parseGNUAttributes(self, attributes) {
+            return Parser::failUnlessSet(self, "Malformed or oversized GNU attribute.");
+        }
+
+        spec.tagIndex = Symbols::ensureTag(self, spec.name, spec.base);
+        return spec.tagIndex >= 0;
+    };
+
+    pub let parseSpecifiers = fn (
+        self: *mut Parser,
+        attributes: *mut Attributes
+    ) -> TypeSpec {
+        let spec: mut TypeSpec = TypeSpec::init();
+        let sawBase: mut bool = false;
+
+        while true {
+            if Parser::isWord(self, "__attribute__") {
+                if !parseGNUAttributes(self, attributes) {
+                    _ = Parser::failUnlessSet(self, "Malformed or oversized GNU attribute.");
+                    return spec;
+                }
+                continue;
+            }
+
+            if Parser::takeWord(self, "typedef") {
+                spec.isTypedef = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "static") {
+                spec.isStatic = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "extern")
+                or Parser::takeWord(self, "inline")
+                or Parser::takeWord(self, "__inline")
+                or Parser::takeWord(self, "__inline__")
+                or Parser::takeWord(self, "register")
+                or Parser::takeWord(self, "auto")
+                or Parser::takeWord(self, "__extension__")
+            {
+                continue;
+            }
+
+            if Parser::takeWord(self, "const") {
+                spec.isConst = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "volatile")
+                or Parser::takeWord(self, "restrict")
+                or Parser::takeWord(self, "__restrict")
+                or Parser::takeWord(self, "_Atomic")
+            {
+                continue;
+            }
+
+            if Parser::takeWord(self, "unsigned") {
+                spec.isUnsigned = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "signed") {
+                spec.isSigned = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "short") {
+                spec.isShort = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "long") {
+                spec.longCount = spec.longCount + 1;
+                continue;
+            }
+
+            if Parser::takeWord(self, "void") {
+                spec.base = @Void;
+                sawBase = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "_Bool") or Parser::takeWord(self, "bool") {
+                spec.base = @Bool;
+                sawBase = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "char") {
+                spec.base = @Char;
+                sawBase = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "int") {
+                spec.base = @Int;
+                sawBase = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "float") {
+                spec.base = @Float;
+                sawBase = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "double") {
+                spec.base = @Double;
+                sawBase = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "_Float128")
+                or Parser::takeWord(self, "__float128")
+            {
+                spec.base = @Double;
+                spec.longCount = 1;
+                sawBase = true;
+                continue;
+            }
+
+            if Parser::takeWord(self, "__int128") {
+                spec.base = @Int128;
+                sawBase = true;
+                continue;
+            }
+
+            let isStruct = Parser::isWord(self, "struct");
+            let isUnion = Parser::isWord(self, "union");
+            let isEnum = Parser::isWord(self, "enum");
+
+            if isStruct or isUnion or isEnum {
+                Parser::advance(self);
+
+                spec.base = @Enum;
+                if isStruct { spec.base = @Struct; }
+                else if isUnion { spec.base = @Union; }
+                sawBase = true;
+
+                if !parseTagHead(self, spec.&, attributes) {
+                    return spec;
+                }
+
+                if Parser::isPunct(self, "{") {
+                    if isEnum {
+                        if !parseEnumBody(self, spec.tagIndex) {
+                            _ = Parser::failUnlessSet(self, "Malformed C enum definition.");
+                            return spec;
+                        }
+                    }
+                    else if !parseAggregateBody(self, spec.tagIndex, attributes) {
+                        _ = Parser::failUnlessSet(self, "Malformed C aggregate definition.");
+                        return spec;
+                    }
+                }
+
+                continue;
+            }
+
+            if self.current.kind == @Identifier and !sawBase {
+                let candidate = Name::fromToken(self.current);
+
+                if Name::is(candidate, "size_t") {
+                    spec.base = @Size;
+                    spec.name = candidate;
+                    sawBase = true;
+                    Parser::advance(self);
+                    continue;
+                }
+
+                let typedefIndex = Symbols::findTypedef(self, candidate);
+                if typedefIndex >= 0 {
+                    if self.typedefs.items[typedefIndex].opaque {
+                        spec.base = @OpaqueAlias;
+                    }
+                    else {
+                        spec.base = @Named;
+                    }
+
+                    spec.name = candidate;
+                    sawBase = true;
+                    Parser::advance(self);
+                    continue;
+                }
+            }
+
+            break;
+        }
+
+        if !sawBase and (
+            spec.isUnsigned or spec.isSigned or spec.isShort or spec.longCount > 0
+        ) {
+            spec.base = @Int;
+            sawBase = true;
+        }
+
+        spec.valid = sawBase;
+        return spec;
+    };
+
+    pub let parsePointers = fn (
+        self: *mut Parser,
+        attributes: *mut Attributes
+    ) -> Pointers {
+        let result: mut Pointers = undefined;
+        result.depth = 0;
+        result.constMask = 0;
+
+        while Parser::takePunct(self, "*") {
+            result.depth = result.depth + 1;
+
+            if !parseGNUAttributes(self, attributes) {
+                _ = Parser::failUnlessSet(self, "Malformed or oversized GNU pointer attribute.");
+                return result;
+            }
+
+            while true {
+                if Parser::takeWord(self, "const") {
+                    if result.depth <= 32 {
+                        let bit: u32 = 1;
+                        result.constMask = result.constMask | (bit << (result.depth - 1));
+                    }
+                    continue;
+                }
+
+                if Parser::takeWord(self, "volatile")
+                    or Parser::takeWord(self, "restrict")
+                    or Parser::takeWord(self, "__restrict")
+                {
+                    continue;
+                }
+
+                if Parser::isWord(self, "__attribute__") {
+                    if !parseGNUAttributes(self, attributes) {
+                        _ = Parser::failUnlessSet(self, "Malformed or oversized GNU pointer attribute.");
+                        return result;
+                    }
+                    continue;
+                }
+
+                break;
+            }
+        }
+
+        return result;
+    };
+
+    pub let parseFunctionPointer = fn (
+        self: *mut Parser,
+        name: *mut Name
+    ) -> bool {
+        if !Parser::takePunct(self, "(") {
+            return false;
+        }
+        if !Parser::takePunct(self, "*") {
+            return false;
+        }
+
+        while Parser::takeWord(self, "const")
+            or Parser::takeWord(self, "volatile")
+            or Parser::takeWord(self, "restrict")
+        {}
+
+        if self.current.kind != @Identifier {
+            return false;
+        }
+
+        name.* = Name::fromToken(self.current);
+        Parser::advance(self);
+
+        if !Parser::takePunct(self, ")") {
+            return false;
+        }
+
+        return Parser::skipBalanced(self, "(", ")");
+    };
+
+    pub let parseArraySuffixes = fn (
+        self: *mut Parser,
+        decl: *mut Declaration,
+        captureBounds: bool
+    ) -> bool {
+        while Parser::isPunct(self, "[") {
+            if captureBounds {
+                if decl.arrayDepth >= 8 {
+                    return Parser::fail(
+                        self,
+                        "C array typedefs cannot have more than 8 dimensions."
+                    );
+                }
+
+                let count: mut u32 = 0;
+                if !Fold::arrayCount(self, count.&) {
+                    return Parser::failUnlessSet(
+                        self,
+                        "Only fixed-size, foldable constant C array typedefs are supported."
+                    );
+                }
+
+                decl.arrayCounts[decl.arrayDepth] = count;
+                decl.arrayDepth = decl.arrayDepth + 1;
+            }
+            else if !Parser::skipBalanced(self, "[", "]") {
+                return Parser::fail(self, "Malformed C array declarator.");
+            }
+
+            decl.isArray = true;
+        }
+
+        return true;
+    };
+
+    pub let parseFunctionPointerDeclarator = fn (
+        self: *mut Parser,
+        decl: *mut Declaration,
+        captureArrayBounds: bool
+    ) -> bool {
+        if !Parser::takePunct(self, "(") {
+            return false;
+        }
+
+        let pointerDepth: mut u32 = 0;
+        while Parser::takePunct(self, "*") {
+            pointerDepth = pointerDepth + 1;
+
+            while true {
+                if Parser::takeWord(self, "const")
+                    or Parser::takeWord(self, "volatile")
+                    or Parser::takeWord(self, "restrict")
+                    or Parser::takeWord(self, "__restrict")
+                {
+                    continue;
+                }
+
+                if Parser::isWord(self, "__attribute__") {
+                    if !parseGNUAttributes(self, decl.attributes.&) {
+                        return Parser::failUnlessSet(
+                            self,
+                            "Malformed GNU function-pointer attribute."
+                        );
+                    }
+                    continue;
+                }
+
+                break;
+            }
+        }
+
+        if pointerDepth == 0 {
+            return Parser::fail(
+                self,
+                "Expected a pointer in a parenthesized C function declarator."
+            );
+        }
+
+        if self.current.kind != @Identifier {
+            return Parser::fail(
+                self,
+                "Expected a C function-pointer declarator name."
+            );
+        }
+
+        decl.name = Name::fromToken(self.current);
+        Parser::advance(self);
+
+        if !parseArraySuffixes(self, decl, captureArrayBounds) {
+            return false;
+        }
+
+        if !parseGNUAttributes(self, decl.attributes.&) {
+            return Parser::failUnlessSet(
+                self,
+                "Malformed GNU function-pointer declarator attribute."
+            );
+        }
+
+        if !Parser::takePunct(self, ")") {
+            return Parser::fail(
+                self,
+                "Expected ')' after a C function-pointer declarator."
+            );
+        }
+
+        decl.functionPointerDepth = pointerDepth;
+        decl.isFunctionPointer = true;
+
+        if !parseParameters(self, decl) {
+            return Parser::failUnlessSet(
+                self,
+                "Malformed C function-pointer parameter list."
+            );
+        }
+
+        return true;
+    };
+
+    pub let parseEnumBody = fn (self: *mut Parser, tagIndex: i32) -> bool {
+        if tagIndex < 0 or !Parser::takePunct(self, "{") {
+            return false;
+        }
+
+        let nextValue: mut isize = 0;
+
+        while !Parser::isPunct(self, "}") {
+            if Parser::atEnd(self) {
+                return Parser::fail(self, "Unterminated C enum definition.");
+            }
+
+            if self.current.kind != @Identifier {
+                return Parser::fail(self, "Expected a C enumerator name.");
+            }
+
+            let name = Name::fromToken(self.current);
+            Parser::advance(self);
+
+            let scratch: mut Attributes = Attributes::init();
+            if !parseGNUAttributes(self, scratch.&) {
+                return Parser::failUnlessSet(self, "Malformed GNU attribute on C enumerator.");
+            }
+
+            if Parser::takePunct(self, "=") {
+                if !Fold::expression(self, 1, nextValue.&) {
+                    return Parser::failUnlessSet(
+                        self,
+                        "Enumerator value is not a foldable C integer constant expression."
+                    );
+                }
+            }
+
+            if !Fold::fitsCInt(nextValue) {
+                return Parser::fail(self, "Enumerator value does not fit in c_int.");
+            }
+
+            if !Symbols::registerEnumerator(self, name, nextValue) {
+                return false;
+            }
+            if !Emit::enumerator(self, name, nextValue) {
+                return false;
+            }
+
+            nextValue = nextValue + 1;
+
+            if !Parser::takePunct(self, ",") {
+                break;
+            }
+        }
+
+        if !Parser::takePunct(self, "}") {
+            return Parser::fail(self, "Unterminated C enum definition.");
+        }
+
+        let entry = Symbols::tag(self, tagIndex);
+        entry.complete = true;
+        return true;
+    };
+
+    pub let parseAggregateBody = fn (
+        self: *mut Parser,
+        tagIndex: i32,
+        aggregateAttributes: *mut Attributes
+    ) -> bool {
+        if tagIndex < 0 or !Parser::takePunct(self, "{") {
+            return false;
+        }
+
+        let head = Symbols::tag(self, tagIndex);
+        head.attributes = aggregateAttributes.*;
+
+        while !Parser::isPunct(self, "}") {
+            if Parser::atEnd(self) {
+                return false;
+            }
+
+            if Parser::takePunct(self, ";") {
+                continue;
+            }
+
+            let fieldDeclarationAttributes: mut Attributes = Attributes::init();
+            let fieldSpec = parseSpecifiers(self, fieldDeclarationAttributes.&);
+            if !fieldSpec.valid {
+                return Parser::failUnlessSet(self, "Expected a C aggregate member type.");
+            }
+            if TypeSpec::isAggregate(fieldSpec) and fieldSpec.tagIndex >= 0 {
+                let nested = Symbols::tag(self, fieldSpec.tagIndex);
+                nested.attributes = fieldDeclarationAttributes;
+            }
+
+            while true {
+                let field: mut Field = undefined;
+                field.attributes = fieldDeclarationAttributes;
+                field.name.len = 0;
+                field.pointerDepth = 0;
+                field.pointerConst = 0;
+                field.isArray = false;
+                field.arrayCount = 0;
+                field.spec = fieldSpec;
+
+                let pointers = parsePointers(self, field.attributes.&);
+                field.pointerDepth = pointers.depth;
+                field.pointerConst = pointers.constMask;
+
+                if Parser::isPunct(self, "(") {
+                    if !parseFunctionPointer(self, field.name.&) {
+                        return Parser::fail(
+                            self,
+                            "Unsupported C aggregate declarator; expected a function pointer."
+                        );
+                    }
+                    field.spec.base = @FunctionPointer;
+                    field.spec.isConst = true;
+                    field.pointerDepth = 1;
+                }
+                else {
+                    if self.current.kind != @Identifier {
+                        return Parser::fail(self, "Expected a C aggregate member name.");
+                    }
+                    field.name = Name::fromToken(self.current);
+                    Parser::advance(self);
+                }
+
+                if TypeSpec::isAggregate(field.spec) and field.spec.tagIndex >= 0 {
+                    let nested = Symbols::tag(self, field.spec.tagIndex);
+                    if nested.name.len == 0 {
+                        let anonymousName = Name::anonymous(cast(field.spec.tagIndex));
+                        nested.name = anonymousName;
+                        field.spec.name = anonymousName;
+                    }
+                }
+
+                if !parseGNUAttributes(self, field.attributes.&) {
+                    return Parser::failUnlessSet(
+                        self,
+                        "Malformed GNU attribute on C aggregate member."
+                    );
+                }
+
+                if Parser::isPunct(self, "[") {
+                    if !Fold::arrayCount(self, field.arrayCount.&) {
+                        return Parser::failUnlessSet(
+                            self,
+                            "Only fixed-size, foldable constant C aggregate arrays are supported."
+                        );
+                    }
+                    field.isArray = true;
+                    if Parser::isPunct(self, "[") {
+                        return Parser::fail(
+                            self,
+                            "Multidimensional C aggregate arrays are not supported yet."
+                        );
+                    }
+                }
+
+                if Parser::isPunct(self, ":") {
+                    return Parser::fail(
+                        self,
+                        "C bit-fields cannot be represented by the current Cole metadata."
+                    );
+                }
+
+                if !Symbols::appendTagField(self, tagIndex, field) {
+                    return false;
+                }
+
+                if Parser::takePunct(self, ",") {
+                    continue;
+                }
+                break;
+            }
+
+            if !Parser::takePunct(self, ";") {
+                return Parser::fail(
+                    self,
+                    "Expected ';' after C aggregate member declaration."
+                );
+            }
+        }
+
+        Parser::advance(self);
+
+        let entry = Symbols::tag(self, tagIndex);
+        entry.complete = true;
+        entry.attributes = aggregateAttributes.*;
+
+        for 0..self.typedefs.len, |i| {
+            if self.typedefs.items[i].tagIndex == tagIndex {
+                self.typedefs.items[i].opaque = false;
+            }
+        }
+        return true;
+    };
+
+    pub let parseParameters = fn (
+        self: *mut Parser,
+        decl: *mut Declaration
+    ) -> bool {
+        if !Parser::takePunct(self, "(") {
+            return false;
+        }
+
+        if Parser::takePunct(self, ")") {
+            return true;
+        }
+
+        while true {
+            if Parser::takePunct(self, "...") {
+                decl.isVariadic = true;
+                if !Parser::takePunct(self, ")") {
+                    return Parser::fail(self, "Expected ')' after C variadic marker.");
+                }
+                return true;
+            }
+
+            if decl.parameterCount >= 32 {
+                return Parser::fail(self, "C function has more than 32 parameters.");
+            }
+
+            let param: mut Parameter = undefined;
+            param.attributes = Attributes::init();
+            param.name.len = 0;
+
+            let paramSpec = parseSpecifiers(self, param.attributes.&);
+            if !paramSpec.valid {
+                return Parser::failUnlessSet(self, "Expected a C parameter type.");
+            }
+            if TypeSpec::isAggregate(paramSpec) and paramSpec.tagIndex >= 0 {
+                let nested = Symbols::tag(self, paramSpec.tagIndex);
+                nested.attributes = param.attributes;
+            }
+
+            let paramPointers = parsePointers(self, param.attributes.&);
+
+            if paramSpec.base == @Void and paramPointers.depth == 0 {
+                if Parser::takePunct(self, ")") {
+                    return true;
+                }
+            }
+
+            param.spec = paramSpec;
+            param.pointerDepth = paramPointers.depth;
+            param.pointerConst = paramPointers.constMask;
+
+            if Parser::isPunct(self, "(") {
+                if !parseFunctionPointer(self, param.name.&) {
+                    return Parser::fail(
+                        self,
+                        "Unsupported C function-pointer parameter declarator."
+                    );
+                }
+                param.spec.base = @FunctionPointer;
+                param.spec.isConst = true;
+                param.pointerDepth = 1;
+            }
+            else {
+                let unnamed = Parser::isPunct(self, ")") or Parser::isPunct(self, ",");
+                if !unnamed and self.current.kind == @Identifier {
+                    param.name = Name::fromToken(self.current);
+                    Parser::advance(self);
+                }
+                else {
+                    param.name = Name::argument(decl.parameterCount);
+                }
+            }
+
+            if TypeSpec::isAggregate(param.spec) and param.spec.tagIndex >= 0 {
+                let nested = Symbols::tag(self, param.spec.tagIndex);
+                if nested.name.len == 0 {
+                    let anonymousName = Name::anonymous(cast(param.spec.tagIndex));
+                    nested.name = anonymousName;
+                    param.spec.name = anonymousName;
+                }
+            }
+
+            if !parseGNUAttributes(self, param.attributes.&) {
+                return Parser::failUnlessSet(
+                    self,
+                    "Malformed or oversized trailing GNU parameter attribute."
+                );
+            }
+
+            while Parser::isPunct(self, "[") {
+                if !Parser::skipBalanced(self, "[", "]") {
+                    return Parser::fail(self, "Malformed array parameter declarator.");
+                }
+                param.pointerDepth = param.pointerDepth + 1;
+            }
+
+            if !parseGNUAttributes(self, param.attributes.&) {
+                return Parser::failUnlessSet(
+                    self,
+                    "Malformed or oversized trailing GNU parameter attribute."
+                );
+            }
+
+            decl.parameters[decl.parameterCount] = param;
+            decl.parameterCount = decl.parameterCount + 1;
+
+            if Parser::takePunct(self, ")") {
+                return true;
+            }
+
+            if !Parser::takePunct(self, ",") {
+                return Parser::fail(self, "Expected ',' or ')' in C parameter list.");
+            }
+        }
+
+        unreachable();
+    };
+
+    pub let parseDeclaration = fn (self: *mut Parser) -> bool {
+        if self.current.kind == @Invalid {
+            return Parser::fail(
+                self,
+                "Invalid C token: a '#' means the input is not fully preprocessed (use -P); tokens are limited to 128 bytes."
+            );
+        }
+
+        if Parser::takePunct(self, ";") {
+            return true;
+        }
+
+        let decl: mut Declaration = undefined;
+        decl.name.len = 0;
+        decl.isFunction = false;
+        decl.isFunctionPointer = false;
+        decl.isArray = false;
+        decl.pointerDepth = 0;
+        decl.pointerConst = 0;
+        decl.functionPointerDepth = 0;
+        decl.arrayDepth = 0;
+        decl.parameterCount = 0;
+        decl.attributes = Attributes::init();
+        decl.isVariadic = false;
+
+        let spec: mut TypeSpec = parseSpecifiers(self, decl.attributes.&);
+
+        if !spec.valid {
+            return Parser::failUnlessSet(
+                self,
+                "Expected C declaration specifiers or a known type name. The input must be fully preprocessed and use only supported types."
+            );
+        }
+
+        if TypeSpec::isAggregate(spec) and spec.tagIndex >= 0 {
+            let entry = Symbols::tag(self, spec.tagIndex);
+            entry.attributes = decl.attributes;
+        }
+
+        if Parser::takePunct(self, ";") {
+            return true;
+        }
+
+        let pointers = parsePointers(self, decl.attributes.&);
+        decl.pointerDepth = pointers.depth;
+        decl.pointerConst = pointers.constMask;
+
+        if Parser::isPunct(self, "(") {
+            if !parseFunctionPointerDeclarator(self, decl.&, spec.isTypedef) {
+                return Parser::failUnlessSet(
+                    self,
+                    "Unsupported or malformed parenthesized C declarator."
+                );
+            }
+        }
+        else {
+            if self.current.kind != @Identifier {
+                return Parser::fail(self, "Expected a C declarator name.");
+            }
+
+            decl.name = Name::fromToken(self.current);
+            Parser::advance(self);
+
+            if !parseGNUAttributes(self, decl.attributes.&) {
+                return Parser::failUnlessSet(self, "Malformed GNU declarator attribute.");
+            }
+
+            if Parser::isPunct(self, "(") {
+                decl.isFunction = true;
+                if !parseParameters(self, decl.&) {
+                    return Parser::failUnlessSet(self, "Malformed C function parameter list.");
+                }
+            }
+            else if !parseArraySuffixes(self, decl.&, spec.isTypedef) {
+                return false;
+            }
+        }
+
+        if (spec.base == @Struct or spec.base == @Union or spec.base == @Enum)
+            and spec.tagIndex >= 0
+        {
+            let entry = Symbols::tag(self, spec.tagIndex);
+            if entry.name.len == 0 {
+                let needsSeparateTag =
+                    decl.pointerDepth > 0
+                    or decl.isArray
+                    or decl.isFunction
+                    or decl.isFunctionPointer;
+
+                let anonymousName =
+                    if (needsSeparateTag) Name::anonymous(cast(spec.tagIndex))
+                    else decl.name;
+
+                entry.name = anonymousName;
+                spec.name = anonymousName;
+            }
+        }
+
+        if !parseGNUAttributes(self, decl.attributes.&) {
+            return Parser::failUnlessSet(self, "Malformed or oversized trailing GNU attribute.");
+        }
+
+        if TypeSpec::isAggregate(spec) and spec.tagIndex >= 0 {
+            let entry = Symbols::tag(self, spec.tagIndex);
+            entry.attributes = decl.attributes;
+        }
+
+        if decl.isFunction and Parser::isPunct(self, "{") {
+            if !Parser::skipBalanced(self, "{", "}") {
+                return Parser::fail(self, "Unterminated C function body.");
+            }
+            return true;
+        }
+
+        if Parser::isPunct(self, "=") {
+            if !Parser::skipToSemicolon(self) {
+                return Parser::fail(self, "Unterminated C variable initializer.");
+            }
+            return true;
+        }
+
+        if Parser::isPunct(self, ",") {
+            if !spec.isTypedef {
+                if !Parser::skipToSemicolon(self) {
+                    return Parser::fail(self, "Unterminated C declaration.");
+                }
+                return true;
+            }
+
+            return Parser::fail(
+                self,
+                "Multiple declarators in a typedef declaration are not supported yet."
+            );
+        }
+
+        if !Parser::takePunct(self, ";") {
+            return Parser::fail(self, "Expected ';' after C declaration.");
+        }
+
+        if spec.isTypedef {
+            return Emit::alias(self, spec, decl.&);
+        }
+
+        if decl.isFunction or decl.isFunctionPointer {
+            if decl.isFunction and !spec.isStatic {
+                return Emit::function(self, spec, decl.&);
+            }
+            return true;
+        }
+
+        return true;
+    };
+};
+
+pub let Emit = struct {
+    // Every write goes through here. In the dry-run pass nothing is written.
+    // While a flagged definition is being emitted, every output line gets a
+    // "// " prefix so the whole definition ends up commented out.
+    pub let write = fn (self: *mut Parser, text: []u8) -> bool {
+        if self.dryRun {
+            return true;
+        }
+
+        if !self.commenting {
+            return self.output.writebuffer(text) == @Ok;
+        }
+
+        let single: mut [1]mut u8 = undefined;
+
+        for 0..text.len, |i| {
+            if self.atLineStart {
+                if !(self.output.writebuffer("// ") == @Ok) {
+                    return false;
+                }
+                self.atLineStart = false;
+            }
+
+            single[0] = text[i];
+            if !(self.output.writebuffer(single[0..1]) == @Ok) {
+                return false;
+            }
+
+            if text[i] == '\n' {
+                self.atLineStart = true;
+            }
+        }
+
+        return true;
+    };
+
+    pub let writeName = fn (self: *mut Parser, name: Name) -> bool {
+        return write(self, name.bytes[0..name.len]);
+    };
+
+    pub let writeUnsigned = fn (self: *mut Parser, value: usize) -> bool {
+        let text: mut Name = Name::empty();
+        Name::appendDecimal(text.&, value);
+        return writeName(self, text);
+    };
+
+    pub let writeInteger = fn (self: *mut Parser, value: isize) -> bool {
+        if value < 0 {
+            if !write(self, "-") {
+                return false;
+            }
+            let magnitude: usize = cast(0 - value);
+            return writeUnsigned(self, magnitude);
+        }
+
+        let magnitude: usize = cast(value);
+        return writeUnsigned(self, magnitude);
+    };
+
+    // Starts one emitted definition (typedef, function or tag). In the second
+    // pass, a definition flagged by the first pass is announced and switched
+    // to comment mode before its first byte is written.
+    pub let beginChunk = fn (self: *mut Parser) -> bool {
+        self.chunkUnsupported = false;
+
+        if self.dryRun or self.chunkIndex >= self.flags.len {
+            return true;
+        }
+
+        if !self.flags.items[self.chunkIndex] {
+            return true;
+        }
+
+        if !(self.output.writebuffer(
+            "// cbind: unsupported C type or ABI construct, definition commented out:\n"
+        ) == @Ok) {
+            return Parser::fail(self, "Failed writing an unsupported definition notice.");
+        }
+
+        self.commenting = true;
+        self.atLineStart = true;
+        return true;
+    };
+
+    // Ends one emitted definition. The first pass records whether it hit an
+    // unsupported type, and both passes advance the definition counter so
+    // the two passes stay in lockstep.
+    pub let endChunk = fn (self: *mut Parser, ok: bool) -> bool {
+        self.commenting = false;
+
+        if self.dryRun {
+            if !Flags::push(self.flags, self.gpa, self.chunkUnsupported) {
+                return Parser::fail(self, "Out of memory growing the unsupported definition table.");
+            }
+        }
+
+        self.chunkIndex = self.chunkIndex + 1;
+        return ok;
+    };
+
+    pub let enumerator = fn (self: *mut Parser, name: Name, value: isize) -> bool {
+        if !write(self, "pub let ")
+            or !writeName(self, name)
+            or !write(self, ": c_int = ")
+            or !writeInteger(self, value)
+            or !write(self, ";\n")
+        {
+            return Parser::fail(self, "Failed writing an enumerator constant.");
+        }
+        return true;
+    };
+
+    pub let writeBase = fn (self: *mut Parser, spec: TypeSpec) -> bool {
+        if spec.base == @Void {
+            return write(self, "void");
+        }
+
+        if spec.base == @Bool {
+            return write(self, "bool");
+        }
+
+        if spec.base == @FunctionPointer {
+            return write(self, "any");
+        }
+
+        if spec.base == @Size {
+            return write(self, "c_size");
+        }
+
+        if spec.base == @Float {
+            return write(self, "f32");
+        }
+
+        if spec.base == @Double {
+            if spec.longCount > 0 {
+                self.chunkUnsupported = true;
+                return write(self, "long double");
+            }
+            return write(self, "f64");
+        }
+
+        if spec.base == @Char {
+            if spec.isUnsigned {
+                return write(self, "c_uchar");
+            }
+            if spec.isSigned {
+                return write(self, "i8");
+            }
+            return write(self, "c_char");
+        }
+
+        if spec.base == @Int128 {
+            self.chunkUnsupported = true;
+            return write(self, "__int128");
+        }
+
+        if spec.base == @Int {
+            if spec.longCount >= 2 {
+                self.chunkUnsupported = true;
+                if spec.isUnsigned {
+                    return write(self, "unsigned long long");
+                }
+                return write(self, "long long");
+            }
+
+            if spec.longCount == 1 {
+                if spec.isUnsigned {
+                    return write(self, "c_ulong");
+                }
+                return write(self, "c_long");
+            }
+
+            if spec.isShort {
+                if spec.isUnsigned {
+                    return write(self, "c_ushort");
+                }
+                return write(self, "c_short");
+            }
+
+            if spec.isUnsigned {
+                return write(self, "c_uint");
+            }
+            return write(self, "c_int");
+        }
+
+        if spec.base == @Named or spec.base == @OpaqueAlias
+            or spec.base == @Struct or spec.base == @Union or spec.base == @Enum
+        {
+            if spec.name.len == 0 {
+                return Parser::fail(self, "Anonymous C type has no usable Cole name.");
+            }
+            return writeName(self, spec.name);
+        }
+
+        return Parser::fail(self, "Unsupported C type specifier.");
+    };
+
+    pub let writeType = fn (
+        self: *mut Parser,
+        spec: TypeSpec,
+        pointerDepth: u32,
+        pointerConst: u32
+    ) -> bool {
+        if spec.base == @FunctionPointer {
+            if pointerDepth != 1 {
+                return Parser::fail(self, "Unsupported nested C function-pointer declarator.");
+            }
+            return write(self, "*mut any");
+        }
+
+        if pointerDepth == 0 {
+            if spec.base == @OpaqueAlias {
+                return Parser::fail(
+                    self,
+                    "An incomplete C aggregate cannot be passed or returned by value."
+                );
+            }
+            if TypeSpec::isAggregate(spec) and spec.tagIndex >= 0 {
+                let entry = Symbols::tag(self, spec.tagIndex);
+                if !entry.complete {
+                    return Parser::fail(
+                        self,
+                        "An incomplete C aggregate cannot be passed or returned by value."
+                    );
+                }
+            }
+
+            if !spec.isConst and spec.base != @Void {
+                if !write(self, "mut ") {
+                    return false;
+                }
+            }
+            return writeBase(self, spec);
+        }
+
+        let level: mut u32 = pointerDepth;
+
+        while level > 0 {
+            let pointeeConst: bool =
+                if (level == 1) spec.isConst
+                else ((pointerConst >> (level - 2)) & 1) != 0;
+
+            let cPointer = level == 1 and (spec.base == @Char or spec.base == @Void);
+
+            if !write(self, if (cPointer) "[@c]" else "*") {
+                return false;
+            }
+
+            if !pointeeConst and !write(self, "mut ") {
+                return false;
+            }
+
+            level = level - 1;
+        }
+
+        return writeBase(self, spec);
+    };
+
+    pub let writeArrayPrefix = fn (
+        self: *mut Parser,
+        decl: *Declaration
+    ) -> bool {
+        for 0..decl.arrayDepth, |i| {
+            let count: usize = cast(decl.arrayCounts[i]);
+            if !write(self, "[")
+                or !writeUnsigned(self, count)
+                or !write(self, "]")
+            {
+                return false;
+            }
+        }
+
+        return true;
+    };
+
+    pub let writeFunctionType = fn (
+        self: *mut Parser,
+        spec: TypeSpec,
+        decl: *Declaration
+    ) -> bool {
+        let pointerDepth = decl.functionPointerDepth;
+        let mutPointerDepth: mut u32 = pointerDepth;
+
+        while mutPointerDepth > 0 {
+            if !write(self, "*mut ") {
+                return false;
+            }
+            mutPointerDepth = mutPointerDepth - 1;
+        }
+
+        if decl.isVariadic {
+            if !write(self, "#(@extern, @variadic) fn (") {
+                return false;
+            }
+        }
+        else if !write(self, "#(@extern) fn (") {
+            return false;
+        }
+
+        for 0..decl.parameterCount, |i| {
+            let param = decl.parameters[i];
+
+            if i > 0 and !write(self, ", ") {
+                return false;
+            }
+
+            if !writeName(self, param.name)
+                or !write(self, ": ")
+                or !writeType(
+                    self,
+                    param.spec,
+                    param.pointerDepth,
+                    param.pointerConst
+                )
+            {
+                return false;
+            }
+        }
+
+        if !write(self, ") -> ") {
+            return false;
+        }
+
+        return writeType(
+            self,
+            spec,
+            decl.pointerDepth,
+            decl.pointerConst
+        );
+    };
+
+    pub let tag = fn (self: *mut Parser, tagIndex: u32) -> bool {
+        if !beginChunk(self) {
+            return false;
+        }
+
+        let ok = tagBody(self, tagIndex);
+        return endChunk(self, ok);
+    };
+
+    pub let tagBody = fn (self: *mut Parser, tagIndex: u32) -> bool {
+        let entry = self.tags.items[tagIndex];
+        if entry.emitted or entry.name.len == 0 {
+            return true;
+        }
+
+        if entry.kind == @Enum {
+            if !write(self, "pub let ") or !writeName(self, entry.name)
+                or !write(self, " = c_int;\n")
+            {
+                return Parser::fail(self, "Failed writing a C enum binding.");
+            }
+            self.tags.items[tagIndex].emitted = true;
+            return true;
+        }
+
+        if !entry.complete {
+            if !write(self, "pub let ") or !writeName(self, entry.name)
+                or !write(self, " = #(@extern, @opaque, 1, @align, 1) struct { };\n")
+            {
+                return Parser::fail(self, "Failed writing an incomplete C aggregate binding.");
+            }
+            self.tags.items[tagIndex].emitted = true;
+            return true;
+        }
+
+        if Attributes::contains(entry.attributes, "packed") {
+            return Parser::fail(
+                self,
+                "GNU packed aggregates cannot be represented with the currently supported Cole metadata."
+            );
+        }
+
+        let alignment = Attributes::alignment(entry.attributes);
+        if Attributes::contains(entry.attributes, "aligned") and alignment == 0 {
+            return Parser::fail(
+                self,
+                "GNU aligned attribute requires an explicit numeric alignment."
+            );
+        }
+
+        if !write(self, "pub let ") or !writeName(self, entry.name)
+            or !write(self, " = #(@extern, @struct")
+        {
+            return Parser::fail(self, "Failed writing a C aggregate binding.");
+        }
+
+        if alignment > 0 {
+            let wide: usize = cast(alignment);
+            if !write(self, ", @align, ") or !writeUnsigned(self, wide) {
+                return false;
+            }
+        }
+
+        if !write(self, ") ") {
+            return false;
+        }
+
+        if entry.kind == @Union {
+            if !write(self, "union {\n") { return false; }
+        }
+        else {
+            if !write(self, "struct {\n") { return false; }
+        }
+
+        for 0..entry.fields.len, |i| {
+            let field = entry.fields.items[i];
+
+            if Attributes::contains(field.attributes, "packed") {
+                return Parser::fail(
+                    self,
+                    "GNU packed members cannot be represented with the currently supported Cole metadata."
+                );
+            }
+
+            let fieldAlignment = Attributes::alignment(field.attributes);
+            if Attributes::contains(field.attributes, "aligned") and fieldAlignment == 0 {
+                return Parser::fail(
+                    self,
+                    "GNU aligned member requires an explicit numeric alignment."
+                );
+            }
+
+            if !write(self, "    ") or !writeName(self, field.name)
+                or !write(self, ": ")
+            {
+                return false;
+            }
+
+            if fieldAlignment > 0 {
+                let wide: usize = cast(fieldAlignment);
+                if !write(self, "#(@align, ") or !writeUnsigned(self, wide)
+                    or !write(self, ") ")
+                {
+                    return false;
+                }
+            }
+
+            if field.isArray {
+                let count: usize = cast(field.arrayCount);
+                if !write(self, "[") or !writeUnsigned(self, count)
+                    or !write(self, "]")
+                {
+                    return false;
+                }
+            }
+
+            if !writeType(self, field.spec, field.pointerDepth, field.pointerConst)
+                or !write(self, ",\n")
+            {
+                return Parser::failUnlessSet(
+                    self,
+                    "Failed translating a C aggregate member type."
+                );
+            }
+        }
+
+        if !write(self, "};\n") {
+            return false;
+        }
+
+        self.tags.items[tagIndex].emitted = true;
+        return true;
+    };
+
+    pub let alias = fn (
+        self: *mut Parser,
+        spec: TypeSpec,
+        decl: *Declaration
+    ) -> bool {
+        if !beginChunk(self) {
+            return false;
+        }
+
+        let ok = aliasBody(self, spec, decl);
+        return endChunk(self, ok);
+    };
+
+    pub let aliasArrayCount = fn (decl: *Declaration) -> usize {
+        let result: mut usize = 1;
+        for 0..decl.arrayDepth, |i| {
+            result = result * cast(decl.arrayCounts[i]);
+        }
+        return result;
+    };
+
+    pub let aliasBody = fn (
+        self: *mut Parser,
+        spec: TypeSpec,
+        decl: *Declaration
+    ) -> bool {
+        if Name::is(decl.name, "size_t") {
+            return true;
+        }
+
+        /* Function and function-pointer typedefs. */
+        if decl.isFunction or decl.isFunctionPointer {
+            if decl.arrayDepth > 0 and decl.isFunction {
+                return Parser::fail(
+                    self,
+                    "An array of C functions is invalid; use a function-pointer array instead."
+                );
+            }
+
+            if !Symbols::registerTypedef(self, decl.name, false, -1) {
+                return false;
+            }
+            if decl.isFunctionPointer {
+                let functionPointerSpec: mut TypeSpec = spec;
+                functionPointerSpec.base = @FunctionPointer;
+                if !Symbols::setTypedefType(
+                    self, decl.name, functionPointerSpec, 1, aliasArrayCount(decl)
+                ) {
+                    return false;
+                }
+            }
+
+            if !write(self, "pub let ")
+                or !writeName(self, decl.name)
+                or !write(self, " = ")
+                or !writeArrayPrefix(self, decl)
+                or !writeFunctionType(self, spec, decl)
+                or !write(self, ";\n")
+            {
+                return Parser::failUnlessSet(
+                    self,
+                    "Failed writing a C function typedef."
+                );
+            }
+
+            return true;
+        }
+
+        let aggregate = TypeSpec::isAggregate(spec);
+        let enumeration = spec.base == @Enum;
+
+        /* Aggregate and enum typedefs. */
+        if aggregate or enumeration {
+            let tagIndex =
+                if (spec.tagIndex >= 0) spec.tagIndex
+                else Symbols::ensureTag(self, spec.name, spec.base);
+
+            if tagIndex < 0 {
+                return false;
+            }
+
+            let entry = Symbols::tag(self, tagIndex);
+            if entry.name.len == 0 {
+                entry.name = decl.name;
+            }
+
+            let target = entry.name;
+            let complete = entry.complete;
+
+            if decl.pointerDepth > 0 or decl.isArray {
+                if !Symbols::registerTypedef(self, decl.name, false, tagIndex)
+                    or !Symbols::setTypedefType(
+                        self, decl.name, spec, decl.pointerDepth, aliasArrayCount(decl)
+                    )
+                {
+                    return false;
+                }
+
+                if !write(self, "pub let ")
+                    or !writeName(self, decl.name)
+                    or !write(self, " = ")
+                    or !writeArrayPrefix(self, decl)
+                    or !writeType(self, spec, decl.pointerDepth, decl.pointerConst)
+                    or !write(self, ";\n")
+                {
+                    return Parser::failUnlessSet(
+                        self,
+                        "Failed writing an aggregate array or pointer typedef."
+                    );
+                }
+
+                return true;
+            }
+
+            let opaque = aggregate and !complete;
+            if !Symbols::registerTypedef(self, decl.name, opaque, tagIndex)
+                or !Symbols::setTypedefType(self, decl.name, spec, 0, 1)
+            {
+                return false;
+            }
+
+            if Name::equals(target, decl.name) {
+                return true;
+            }
+
+            if !write(self, "pub let ")
+                or !writeName(self, decl.name)
+                or !write(self, " = ")
+                or !writeName(self, target)
+                or !write(self, ";\n")
+            {
+                return Parser::fail(self, "Failed writing an aggregate typedef.");
+            }
+
+            return true;
+        }
+
+        /* Scalar, pointer, array and named typedefs. */
+        let opaque =
+            spec.base == @OpaqueAlias
+            and decl.pointerDepth == 0
+            and !decl.isArray;
+
+        if !Symbols::registerTypedef(self, decl.name, opaque, -1)
+            or !Symbols::setTypedefType(
+                self, decl.name, spec, decl.pointerDepth, aliasArrayCount(decl)
+            )
+        {
+            return false;
+        }
+
+        if !write(self, "pub let ")
+            or !writeName(self, decl.name)
+            or !write(self, " = ")
+        {
+            return Parser::fail(self, "Failed writing a typedef binding.");
+        }
+
+        if opaque {
+            if !writeName(self, spec.name) {
+                return false;
+            }
+        }
+        else if !writeArrayPrefix(self, decl)
+            or !writeType(self, spec, decl.pointerDepth, decl.pointerConst)
+        {
+            return Parser::failUnlessSet(
+                self,
+                "Failed translating a C typedef type."
+            );
+        }
+
+        if !write(self, ";\n") {
+            return Parser::fail(self, "Failed terminating a typedef binding.");
+        }
+
+        return true;
+    };
+
+    pub let function = fn (
+        self: *mut Parser,
+        spec: TypeSpec,
+        decl: *Declaration
+    ) -> bool {
+        if !beginChunk(self) {
+            return false;
+        }
+
+        let ok = functionBody(self, spec, decl);
+        return endChunk(self, ok);
+    };
+
+    pub let functionBody = fn (
+        self: *mut Parser,
+        spec: TypeSpec,
+        decl: *Declaration
+    ) -> bool {
+        if !write(self, "pub let ")
+            or !writeName(self, decl.name)
+            or !write(self, " = ")
+            or !writeFunctionType(self, spec, decl)
+            or !write(self, " { };\n")
+        {
+            return Parser::failUnlessSet(
+                self,
+                "Failed writing a C function declaration."
+            );
+        }
+
+        return true;
+    };
+};
+
+pub let SourceInput = struct {
+    source: []u8,
+    index: mut u32,
+
+    pub let read = fn (ctx: *mut void) -> Stream::Input::ReadResult {
+        let self: *mut SourceInput = cast(ctx);
+
+        if self.index >= self.source.len {
+            return (@EOS, ());
+        }
+
+        let ch = self.source[self.index];
+        self.index = self.index + 1;
+        return (@Ok, ch);
+    };
+
+    pub let readLine = fn (
+        ctx: *mut void,
+        gpa: Allocator
+    ) -> Stream::Input::ReadLineResult {
+        return (@Err, ());
+    };
+
+    pub let readBuffer = fn (
+        ctx: *mut void,
+        buffer: []mut u8
+    ) -> Stream::Input::ReadLineResult {
+        return (@Err, ());
+    };
+
+    pub let exhaust = fn (
+        ctx: *mut void,
+        gpa: Allocator
+    ) -> Stream::Input::ReadLineResult {
+        return (@Err, ());
+    };
+
+    pub let seek = fn (
+        ctx: *mut void,
+        offset: u32,
+        base: Stream::Base
+    ) -> Stream::Result {
+        return @Err;
+    };
+
+    pub let tell = fn (ctx: *mut void) -> i32 {
+        let self: *mut SourceInput = cast(ctx);
+        return cast(self.index);
+    };
+
+    pub let close = fn (ctx: *mut void) -> Stream::Result {
+        return @Ok;
+    };
+};
+
+// Runs one complete pass over `source` with a fresh parser. With `dryRun`
+// set, nothing is written and `flags` is filled; otherwise the output is
+// streamed and `flags` (from the dry run) decides what gets commented out.
+let runPass = fn (
+    gpa: Allocator,
+    source: []u8,
+    out: Stream::Output,
+    flags: *mut Flags,
+    dryRun: bool
+) -> std::Result(void, []u8) {
+    let memory: mut SourceInput = (source, 0);
+    let input: Stream::Input = (
+        cast(memory.&),
+        SourceInput::read,
+        SourceInput::readLine,
+        SourceInput::readBuffer,
+        SourceInput::exhaust,
+        SourceInput::seek,
+        SourceInput::tell,
+        SourceInput::close
+    );
+
+    switch Parser::init(gpa, input, out, flags, dryRun) {
+        @Ok -> |value| {
+            let parser: mut Parser = value;
+            let result = Parser::run(parser.&);
+            Parser::deinit(parser.&);
+            return result;
+        }
+        @Err -> |err| {
+            return (@Err, err);
+        }
+    }
+
+    unreachable();
+};
+
+pub let fromSource = fn (
+    gpa: Allocator,
+    source: []u8,
+    out: Stream::Output
+) -> std::Result(void, []u8) {
+    let flags: mut Flags = undefined;
+    if !Flags::init(flags.&, gpa, 16) {
+        return (@Err, "Failed allocating the unsupported definition table.");
+    }
+
+    // Pass 1: dry run, find every definition that uses an unsupported type.
+    switch runPass(gpa, source, out, flags.&, true) {
+        @Ok -> {}
+        @Err -> |err| {
+            Flags::deinit(flags.&, gpa);
+            return (@Err, err);
+        }
+    }
+
+    // Pass 2: stream the output, commenting out the flagged definitions.
+    let result = runPass(gpa, source, out, flags.&, false);
+    Flags::deinit(flags.&, gpa);
+    return result;
+};
+
+pub let fromStream = fn (
+    gpa: Allocator,
+    input: Stream::Input,
+    out: Stream::Output
+) -> std::Result(void, []u8) {
+    // The stream cannot be rewound, so buffer it and parse the buffer twice.
+    let bytes: mut Bytes = undefined;
+    if !Bytes::init(bytes.&, gpa, 4096) {
+        return (@Err, "Failed allocating the C source buffer.");
+    }
+
+    while true {
+        switch input.read() {
+            @Ok -> |ch| {
+                if !Bytes::push(bytes.&, gpa, ch) {
+                    Bytes::deinit(bytes.&, gpa);
+                    return (@Err, "Out of memory reading the C source.");
+                }
+            }
+            @EOS -> {
+                let result = fromSource(gpa, bytes.items.ptr[0..bytes.len], out);
+                Bytes::deinit(bytes.&, gpa);
+                return result;
+            }
+            @Err -> {
+                Bytes::deinit(bytes.&, gpa);
+                return (@Err, "Failed reading the C source stream.");
+            }
+        }
+    }
+
+    unreachable();
+};

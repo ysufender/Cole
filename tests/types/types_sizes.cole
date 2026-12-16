@@ -9,11 +9,11 @@ let pi = fn (n: c_long) -> void {
 let main = fn (args: [][]u8) -> i32 {
     pi(sizeOf(i32));
     pi(sizeOf(u8));
-    pi(sizeOf(float));
+    pi(sizeOf(f32));
     pi(sizeOf(c_int));
     pi(sizeOf(c_long));
     pi(sizeOf(c_char));
-    pi(sizeOf(c_double));
+    pi(sizeOf(f64));
     pi(bitSizeOf(i32));
     pi(bitSizeOf(u8));
     pi(alignOf(i32));

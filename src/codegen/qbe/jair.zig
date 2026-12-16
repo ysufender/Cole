@@ -316,8 +316,10 @@ pub fn codegen(self: *JAIR, context: *Context, qbeOut: *std.Io.Dir, allocator: s
         }
     }
 
-    const hiddenMain = @embedFile("../../res/hidden_main.ssa");
-    try self.write(false, out, hiddenMain, .{});
+    if (context.settings.buildInfo.target == .Executable) {
+        const hiddenMain = @embedFile("../../res/hidden_main.ssa");
+        try self.write(false, out, hiddenMain, .{});
+    }
 
     self.allocator = allocator;
 

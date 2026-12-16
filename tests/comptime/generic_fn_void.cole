@@ -6,7 +6,7 @@ let Noop = fn (T: type) -> *fn (T) -> void {
 };
 
 let main = fn (args: [][]u8) -> i32 {
-    Noop(float)(1);
-    Console::log("noop float: ok");
+    Noop(f32)(1);
+    Console::log("noop f32: ok");
     return 0;
 };

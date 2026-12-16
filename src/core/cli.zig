@@ -20,9 +20,12 @@ const Flag = enum {
     Output,
     Optimize,
     Target,
+    RunArgs,
 };
 
 const flags = std.StaticStringMap(Flag).initComptime(&(.{
+    .{ "--", .RunArgs },
+
     .{ "--help", .Help },
     .{ "-h", .Help },
 
@@ -66,6 +69,10 @@ const flags = std.StaticStringMap(Flag).initComptime(&(.{
 
     .{ "--no-comptime", .Flag },
 
+    .{ "--static", .Flag },
+    .{ "--shared", .Flag },
+    .{ "--executable", .Flag },
+
 } ++ if (common.debug.isDebug) .{
     .{ "--print-ast", .Flag },
     .{ "--print-ast-full", .Flag },
@@ -88,6 +95,7 @@ pub fn parseCLI(allocator: std.mem.Allocator, _args: std.process.Args, io: std.I
 
     _ = args.skip();
 
+    var runArgs = std.ArrayList([]const u8).initCapacity(allocator, 64) catch return Error.AllocatorFailure;
     var maybeFile: ?[]const u8 = null;
     var maybeOut: ?[]const u8 = null;
     var workingDir: []const u8 = std.Io.Dir.cwd().realPathFileAlloc(io, ".", allocator) catch return Error.AllocatorFailure;
@@ -107,6 +115,9 @@ pub fn parseCLI(allocator: std.mem.Allocator, _args: std.process.Args, io: std.I
         switch (hash(flag)) {
             .Help => return printHelp(),
             .Version => return printHeader(),
+            .RunArgs => while (args.next()) |arg| {
+                runArgs.append(allocator, arg) catch return Error.AllocatorFailure;
+            },
             .Optimize => {
                 if (args.next()) |arg| {
                     if (
@@ -238,6 +249,7 @@ pub fn parseCLI(allocator: std.mem.Allocator, _args: std.process.Args, io: std.I
             .inputFile = file,
             .outputFile = maybeOut orelse "out",
             .workingDir = workingDir,
+            .runArgs = runArgs.items,
             .includeDirs = try collect(
                 includeDirs.count(),
                 includeDirs.keyIterator(),
@@ -271,6 +283,10 @@ pub fn parseCLI(allocator: std.mem.Allocator, _args: std.process.Args, io: std.I
                         return Error.UnsupportedTarget;
                     },
                 },
+                .target =
+                    if (cliFlags.contains("--static")) .Static
+                    else if (cliFlags.contains("--shared")) .Shared
+                    else .Executable,
             },
             .maxErr = maxErr,
             .flags = cliFlags,

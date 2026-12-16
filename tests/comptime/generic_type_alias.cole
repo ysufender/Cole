@@ -10,7 +10,7 @@ let Wrapper = fn (T: type) -> type {
 };
 
 let IntW = Wrapper(i32);
-let FloatW = Wrapper(float);
+let FloatW = Wrapper(f32);
 
 let main = fn (args: [][]u8) -> i32 {
     let a: IntW::Inner = 3;

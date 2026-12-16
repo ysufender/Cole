@@ -13,7 +13,7 @@ let Pair = fn (T: type) -> type {
 let main = fn (args: [][]u8) -> i32 {
     let p = Pair(i32)(1, 2);
     pi(p.a);
-    Console::log(typeName(typeInfo(Pair(float)).Struct.fields[0].valueType));
+    Console::log(typeName(typeInfo(Pair(f32)).Struct.fields[0].valueType));
     Console::log(typeName(typeInfo(Pair(i32)).Struct.fields[0].valueType));
     return 0;
 };

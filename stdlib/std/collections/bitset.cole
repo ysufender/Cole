@@ -1,0 +1,183 @@
+import std::collections::arraylist as arraylist_module;
+import std::memory::allocator as allocator_module;
+import std;
+
+let Allocator = allocator_module::Allocator;
+let ArrayList = arraylist_module::ArrayList;
+let Opt       = std::Option;
+
+pub let DynamicBitSet = fn (Backing: type) -> type {
+    return struct {
+        let Self = this();
+
+        let BackingBitSize = bitSizeOf(Backing);
+        let BackingArray   = ArrayList(Backing);
+
+        backing : mut BackingArray,
+        bitCount: mut u32,
+
+        pub let init = fn (gpa: Allocator, capacity: u32, initial: bool) -> Opt(mut Self) {
+            let wordCount =
+                capacity / BackingBitSize
+                + (if (capacity % BackingBitSize == 0) 0 else 1);
+
+            switch BackingArray::init(gpa, wordCount) {
+                @Some -> |backing| {
+                    let words: mut BackingArray = backing;
+
+                    let zero: Backing = 0;
+                    let ones: Backing = ~zero;
+
+                    let i: mut u32 = 0;
+
+                    while (i < wordCount) {
+                        if (words.addOne(gpa).tag == @Err) {
+                            words.deinit(gpa);
+                            return (@None, ());
+                        }
+
+                        let word = words.items[i].&;
+                        word = if (initial) ones else zero;
+
+                        i = i + 1;
+                    }
+
+                    return (@Some, (words, capacity));
+                }
+                else -> { }
+            }
+
+            return (@None, ());
+        };
+
+        pub let size = fn (self: *Self) -> u32 {
+            return self.bitCount;
+        };
+
+        pub let isEmpty = fn (self: *Self) -> bool {
+            return self.bitCount == 0;
+        };
+
+        pub let reserve = fn (self: *mut Self, gpa: Allocator, capacity: u32) -> bool {
+            let wordCount =
+                capacity / BackingBitSize
+                + (if (capacity % BackingBitSize == 0) 0 else 1);
+
+            return self.backing.reserve(gpa, wordCount).tag == @Ok;
+        };
+
+        pub let append = fn (self: *mut Self, gpa: Allocator, initial: bool) -> bool {
+            let wordIndex = self.bitCount / BackingBitSize;
+
+            if (wordIndex == self.backing.items.len) {
+                if (self.backing.addOne(gpa).tag == @Err) {
+                    return false;
+                }
+
+                let word = self.backing.items[wordIndex].&;
+                word = 0;
+            }
+
+            let bitOffset =
+                BackingBitSize - 1 - (self.bitCount % BackingBitSize);
+
+            let mask: Backing = 1 << bitOffset;
+            let word = self.backing.items[wordIndex].&;
+
+            word =
+                if (initial) (word | mask)
+                else (word & ~mask);
+
+            self.bitCount = self.bitCount + 1;
+
+            return true;
+        };
+
+        pub let get = fn (self: *Self, index: u32) -> Opt(bool) {
+            if (index >= self.bitCount) {
+                return (@None, ());
+            }
+
+            let wordIndex = index / BackingBitSize;
+
+            let bitOffset =
+                BackingBitSize - 1 - (index % BackingBitSize);
+
+            let mask: Backing = 1 << bitOffset;
+
+            return (
+                @Some,
+                (self.backing.items[wordIndex] & mask) != 0
+            );
+        };
+
+        pub let set = fn (self: *mut Self, index: u32, value: bool) -> bool {
+            if (index >= self.bitCount) {
+                return false;
+            }
+
+            let wordIndex = index / BackingBitSize;
+
+            let bitOffset =
+                BackingBitSize - 1 - (index % BackingBitSize);
+
+            let mask: Backing = 1 << bitOffset;
+            let word = self.backing.items[wordIndex].&;
+
+            word =
+                if (value) (word | mask)
+                else (word & ~mask);
+
+            return true;
+        };
+
+        pub let unset = fn (self: *mut Self, index: u32) -> bool {
+            return self.set(index, false);
+        };
+
+        pub let toggle = fn (self: *mut Self, index: u32) -> bool {
+            if (index >= self.bitCount) {
+                return false;
+            }
+
+            let wordIndex = index / BackingBitSize;
+
+            let bitOffset =
+                BackingBitSize - 1 - (index % BackingBitSize);
+
+            let mask: Backing = 1 << bitOffset;
+            let word = self.backing.items[wordIndex].&;
+
+            word = word ^ mask;
+
+            return true;
+        };
+
+        pub let resize = fn (self: *mut Self, gpa: Allocator, newSize: u32, initial: bool) -> bool {
+            if (newSize <= self.bitCount) {
+                self.bitCount = newSize;
+                return true;
+            }
+
+            while (self.bitCount < newSize) {
+                if (!self.append(gpa, initial)) {
+                    return false;
+                }
+            }
+
+            return true;
+        };
+
+        pub let clear = fn (self: *mut Self) -> void {
+            self.bitCount = 0;
+        };
+
+        pub let deinit = fn (self: *mut Self, gpa: Allocator) -> void {
+            self.backing.deinit(gpa);
+            self.bitCount = 0;
+        };
+    };
+};
+
+pub let BitSet = DynamicBitSet;
+

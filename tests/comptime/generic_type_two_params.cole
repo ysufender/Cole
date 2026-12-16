@@ -1,8 +1,8 @@
 import std::io::console as Console;
 import std;
 
-let IF = std::Pair(i32, float);
-let FI = std::Pair(float, i32);
+let IF = std::Pair(i32, f32);
+let FI = std::Pair(f32, i32);
 
 let main = fn (args: [][]u8) -> i32 {
     let p = IF(1, 2.5);

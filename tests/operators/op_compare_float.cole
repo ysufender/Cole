@@ -6,8 +6,8 @@ let pb = fn (b: bool) -> void {
 };
 
 let main = fn (args: [][]u8) -> i32 {
-    let x: float = #(@noComptime) 1.5;
-    let y: float = #(@noComptime) 2.25;
+    let x: f32 = #(@noComptime) 1.5;
+    let y: f32 = #(@noComptime) 2.25;
     pb(x < y);
     pb(x <= y);
     pb(x > y);

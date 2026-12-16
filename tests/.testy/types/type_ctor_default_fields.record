@@ -1,0 +1,3 @@
+{ .teto = "Teto", .nope = 2, .sup = "Yo" }
+{ .teto = "Teto", .nope = 2, .sup = "Sup" }
+{ .teto = "Tito", .nope = 2, .sup = "Sup" }

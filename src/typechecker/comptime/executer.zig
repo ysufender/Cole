@@ -22,7 +22,7 @@ const JIR = @import("../../codegen/c/jir.zig");
 const Stack = collections.StaticStack(Scope, defines.comptimeStackLimit);
 const Cache = std.hash_map.HashMapUnmanaged(ExecutionKey, ExecutionResult, KeyContext, 75);
  
-const KeyContext = struct {
+pub const KeyContext = struct {
     pub fn hash(_: KeyContext, key: ExecutionKey) u64 {
         var h = std.hash.Wyhash.init(key.function);
         for (key.args) |arg| hashValue(&h, arg);
@@ -106,7 +106,7 @@ fn eqlValue(a: Comptime.Value, b: Comptime.Value) bool {
 }
 
 
-const ExecutionKey = struct {
+pub const ExecutionKey = struct {
     function: u64,
     args: []const Comptime.Value,
 };
@@ -171,19 +171,17 @@ pub fn init(typechecker: *Typechecker, allocator: Allocator) Error!Executer {
 }
 
 pub fn executeCall(self: *Executer, func: JIR.Function, args: []const Comptime.Value.Ptr) Error!Comptime.Value.Ptr {
-    const static = struct {
-        pub var arguments: [64]Comptime.Value = undefined;
-    };
+    var arguments: [64]Comptime.Value = undefined;
 
     for (args, 0..) |ptr, i| {
-        static.arguments[i] = self.typechecker.folder.getValue(ptr);
+        arguments[i] = self.typechecker.folder.getValue(ptr);
     }
 
     var key = ExecutionKey{
         .function =
             if (self.typechecker.folder.captures.contains(func.scope)) func.scope
             else (@as(u64, 1) << 63) | (@as(u64, func.source) << 32) | func.expr,
-        .args = static.arguments[0..args.len],
+        .args = arguments[0..args.len],
     };
 
     const prevk = self.lastKey;

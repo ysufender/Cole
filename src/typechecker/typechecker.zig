@@ -80,7 +80,7 @@ const TypecheckStatus = struct {
     result: TypeID,
 };
 
-pub const JIR = backend.C.JIR;
+const JIR = @import("../codegen/c/jir.zig");
 
 const Typechecker = @This();
 
@@ -94,6 +94,7 @@ typeMap: TypeMap,
 anonTypes: AnonTypeList,
 declCache: DeclCache,
 exprCache: ExprCache,
+unrollKey: u64 = 0,
 
 anonFunctions: AnonFuncList,
 anonQueued: AnonQueue,
@@ -111,7 +112,7 @@ lastToken: defines.TokenPtr,
 callstack: Callstack,
 flags: FlagMap,
 
-builder: backend.C.JIR.Builder,
+builder: @import("../codegen/c/jir.zig").Builder,
 lowerer: Lowerer,
 typenameMap: TypeNameMap,
 
@@ -179,12 +180,12 @@ pub fn deinit(self: *Typechecker) void {
 }
 
 pub fn typecheck(self: *Typechecker, allocator: Allocator) Error!JIR {
-    if (!self.modules.getItem("root", .symbolPtrs).contains("main")) {
+    if (self.context.settings.buildInfo.target == .Executable and !self.modules.getItem("root", .symbolPtrs).contains("main")) {
         self.report("Couldn't find an entry point in the root module.", .{});
         return Error.MissingDefinition;
     }
 
-    self.builder = try backend.C.JIR.Builder.init(self.arena.child_allocator, self.context.counts, self);
+    self.builder = try JIR.Builder.init(self.arena.child_allocator, self.context.counts, self);
     self.folder = try Comptime.Folder.init(self, allocator);
     self.executer = try Comptime.Executer.init(self, allocator);
     self.lowerer = try Lowerer.init(self);
@@ -235,6 +236,7 @@ pub fn typecheck(self: *Typechecker, allocator: Allocator) Error!JIR {
     defer self.folder.deinit();
 
     // @Note detect all top-level asms, they are not like imports.
+    if (false) // @Note was for the C backend, might use later
     {
         var iter = self.modules.modules.iterator();
         while (iter.next()) |module| {
@@ -257,25 +259,54 @@ pub fn typecheck(self: *Typechecker, allocator: Allocator) Error!JIR {
         }
     }
 
-    // @TODO:                                             This part is not really nice, fix it.
-    const mainPtr = self.symbols.lookup.get(.{ .scope = self.modules.modules.len - 1, .name = "main" }).?;
-    const mainDecl = self.symbols.getDecl(mainPtr);
+    if (self.context.settings.buildInfo.target == .Executable) {
+        // @TODO:                                             This part is not really nice, fix it.
+        const mainPtr = self.symbols.lookup.get(.{ .scope = self.modules.modules.len - 1, .name = "main" }).?;
+        const mainDecl = self.symbols.getDecl(mainPtr);
 
-    if (mainDecl.public) {
-        self.report("Expected entry point 'main' to be private.", .{});
-        return Error.PublicEntryPoint;
+        if (mainDecl.public) {
+            self.report("Expected entry point 'main' to be private.", .{});
+            return Error.PublicEntryPoint;
+        }
+
+        const mainType = try self.typecheckDecl(mainPtr, entryPointID);
+        self.clearFlags();
+        if (mainType != entryPointID) {
+            const main = self.symbols.getDecl(mainPtr);
+            self.lastToken = main.token;
+            self.report("Unexpected type of entry point 'main'. Expected '{s}', received '{s}'", .{
+                try self.typeName(allocator, entryPointID),
+                try self.typeName(allocator, mainType),
+            });
+            return Error.TypeMismatch;
+        }
     }
+    else {
+        var miter = self.modules.modules.iterator();
+        while (miter.next()) |module| {
+            const ast = self.context.getAST(module.dataIndex);
+            self.currentFile = module.dataIndex;
 
-    const mainType = try self.typecheckDecl(mainPtr, entryPointID);
-    self.clearFlags();
-    if (mainType != entryPointID) {
-        const main = self.symbols.getDecl(mainPtr);
-        self.lastToken = main.token;
-        self.report("Unexpected type of entry point 'main'. Expected '{s}', received '{s}'", .{
-            try self.typeName(allocator, entryPointID),
-            try self.typeName(allocator, mainType),
-        });
-        return Error.TypeMismatch;
+            for (ast.statementMask) |id| {
+                const varDef = ast.statements.get(id);
+
+                if (varDef.type != .VariableDefinition) {
+                    continue;
+                }
+
+                const signature = ast.signatures.get(ast.extra[varDef.value]);
+                const exprPtr = ast.extra[varDef.value + 1];
+                const expected = try self.expectType(signature.type);
+
+                _ = try self.typecheckExpression(exprPtr, expected);
+                if (!self.hasMetadata(exprPtr, "@export")) {
+                    continue;
+                }
+
+                const declPtr = ast.extra[varDef.value + 2];
+                _ = try self.typecheckDecl(declPtr, expected);
+            }
+        }
     }
 
     var i: usize = 0;
@@ -458,6 +489,7 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
                     .valueType = def.valueType,
                     .public = def.public,
                     .isComptime = def.isComptime,
+                    .default = def.default,
                 };
 
                 const rres = self.symbols.lookup.fetchRemove(.{
@@ -537,6 +569,17 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
             if (std.mem.eql(u8, namespace, "root") and std.mem.eql(u8, newName, "main")) {
                 self.report("Main function can't be exported.", .{});
                 return Error.ExportOfMainFunction;
+            }
+            else if (!decl.public and meta: {
+                const prevf = self.currentFile;
+                self.currentFile = func.source;
+                defer self.currentFile = prevf;
+                break :meta self.hasMetadata(func.expr, "@export");
+            }) {
+                self.report("Attempt to export private function '{s}'", .{
+                    newName,
+                });
+                return Error.ExportOfPrivateFunction;
             }
 
             try self.builder.modifyInternedString(func.name, newName);
@@ -1172,6 +1215,7 @@ pub fn typecheckExpression(self: *Typechecker, expressionPtr: defines.Expression
     const instKey = self.folder.instKey();
     hasher.update(std.mem.asBytes(&self.executer.lastKey));
     hasher.update(std.mem.asBytes(&instKey));
+    hasher.update(std.mem.asBytes(&self.unrollKey));
     const unique = hasher.final();
 
     // const cacheKey: u128 = (@as(u128, key.file) << 64) | (@as(u128, key.expr) << 32) | self.folder.instKey();
@@ -1289,6 +1333,7 @@ pub fn typecheckTupleDefinition(self: *Typechecker, exprListPtr: defines.OpaqueP
             .isComptime = self.typeTable.get(fieldType).isComptime(&self.typeTable.slice()),
             .public = true,
             .valueType = fieldType,
+            .default = null,
         };
     }
 
@@ -1545,15 +1590,29 @@ fn typecheckStructInitialization(self: *Typechecker, ast: *const Parser.AST, str
     }
 
     for (str.fields, 0..) |field, index| {
+        // @Note Discard token, use default field value if present
         const initializerType =
-            if (field.isComptime) try self.typecheckValue(try self.folder.eval(
-                ast.extra[range.at(@intCast(index))],
-                field.valueType,
-            ), field.valueType)
-            else try self.typecheckExpression(
-                ast.extra[range.at(@intCast(index))],
-                field.valueType,
-            );
+            if (ast.extra[range.at(@intCast(index))] == 0) initializerType: {
+                if (field.default != null) {
+                    break :initializerType field.valueType;
+                }
+
+                self.report("Attempt to use default value in initialization for field '{s}' with no default value.", .{
+                    self.builder.getInternedString(field.name),
+                });
+                return Error.MissingDefaultValue;
+            }
+            else initializerType: {
+                break :initializerType
+                    if (field.isComptime) try self.typecheckValue(try self.folder.eval(
+                        ast.extra[range.at(@intCast(index))],
+                        field.valueType,
+                    ), field.valueType)
+                    else try self.typecheckExpression(
+                        ast.extra[range.at(@intCast(index))],
+                        field.valueType,
+                    );
+            };
 
         if (self.suitable(field.valueType, initializerType)) {
             continue;
@@ -1646,7 +1705,18 @@ fn typecheckUnionInitialization(self: *Typechecker, ast: *const Parser.AST, uni:
     };
 
     const field = uni.fields[findex];
-    _ = try self.typecheckExpression(ast.extra[range.at(1)], field.valueType);
+    if (ast.extra[range.at(1)] == 0) {
+        if (field.default == null) {
+            self.report("Attempt to use default value in initialization for field '{s}' with no default value.", .{
+                self.builder.getInternedString(field.name),
+            });
+            return Error.MissingDefaultValue;
+        }
+    }
+    else {
+        _ = try self.typecheckExpression(ast.extra[range.at(1)], field.valueType);
+    }
+
     if (field.isComptime) {
         _ = try self.folder.constructFromList(
             field.valueType,
@@ -1948,7 +2018,28 @@ pub fn typecheckCall(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpec
     const checked = @min(args.len, paramTypes.len);
 
     for (paramTypes[0..checked], args[0..checked], start..) |argType, expr, index| {
-        const exprType = try self.typecheckExpression(expr, argType);
+        const exprType =
+            if (expr == 0) exprType: {
+                const mfunc = self.folder.attemptEval(ast.extra[extraPtr], lhsType);
+
+                if (mfunc) |f| {
+                    const rfunc = self.folder.getValue(f).Function;
+                    if (rfunc.defaults[index]) |_| {
+                        break :exprType argType;
+                    }
+                    else {
+                        self.report("Attempt to use default argument in function call, when no default value is provided for parameter '{s}'.", .{
+                            self.builder.getInternedString(rfunc.args[index]),
+                        });
+                        return Error.MissingDefaultValue;
+                    }
+                }
+                else {
+                    self.report("Attempt to use default argument values on indirect function call.", .{});
+                    return Error.MissingDefaultValue;
+                }
+            }
+            else try self.typecheckExpression(expr, argType);
 
         self.assertCanCoerce(argType, exprType) catch {
             self.report(
@@ -2140,6 +2231,7 @@ pub fn typecheckGetMetadata(self: *Typechecker, extraPtr: defines.OpaquePtr) Err
                 .isComptime = self.typeTable.get(dataType).isComptime(&self.typeTable.slice()),
                 .public = true,
                 .valueType = dataType,
+                .default = null,
             };
         }
 
@@ -2590,6 +2682,7 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
         self.folder.getFlag(.InComptimeCall)
         or decl.kind == .Parameter
         or decl.kind == .Capture
+        or (self.unrollKey != 0 and !decl.topLevel)
         or (
             self.folder.currentInstantiation != null
             and !decl.topLevel
@@ -3153,7 +3246,24 @@ pub fn typecheckBinary(self: *Typechecker, extraPtr: defines.OpaquePtr, _: ?Type
 
             break :res comptime Comptime.Folder.Builtin.Type("bool");
         },
-        .Plus, .Minus, .Slash, .Star, .Modulo => {
+        .Modulo => {
+            if (!self.isInt(lhs)) {
+                self.report("Non-integer type '{s}' on the left hand side of modulo operation.", .{
+                    try self.typeName(self.arena.allocator(), lhs),
+                });
+                break :res Error.ArithmeticOnNonNumericType;
+            }
+
+            if (!self.isInt(rhs)) {
+                self.report("Non-integer type '{s}' on the right hand side of modulo operation.", .{
+                    try self.typeName(self.arena.allocator(), rhs),
+                });
+                break :res Error.ArithmeticOnNonNumericType;
+            }
+
+            break :res self.coerce(lhs, rhs);
+        },
+        .Plus, .Minus, .Slash, .Star => {
             // @Important TODO: allow pointer arithmetic on C style pointers.
 
             if (!(self.isInt(lhs) or self.isFloat(lhs))) {
@@ -3186,7 +3296,7 @@ pub fn typecheckUnary(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpe
 
     return switch (token) {
         .Minus => switch (rhs) {
-            .ComptimeFloat, .CDouble, .Float, .ComptimeInt => rhsType,
+            .ComptimeFloat, .Float, .ComptimeInt => rhsType,
             else =>
                 if (self.isInt(rhsType))
                     if (!self.isSigned(rhsType)) {
@@ -3692,7 +3802,6 @@ pub fn assertCastable(self: *Typechecker, from: TypeID, to: TypeID, unsafe: bool
                 Error.IncompatibleTypes
             ),
         },
-        .CDouble => try functional.throwIf(!self.isInt(to) and !self.isFloat(to), Error.IncompatibleTypes),
         .Union, .Struct => try self.assertStructurallyIdentical(from, to),
         .Bool => switch (toType) {
             .Integer => |int| try functional.throwIf(int.size <= 0, Error.SizeMismatch),
@@ -4005,7 +4114,7 @@ pub fn isInt(self: *const Typechecker, maybeInt: TypeID) bool {
 
 pub fn isFloat(self: *const Typechecker, maybeFloat: TypeID) bool {
     return switch (self.typeTable.get(maybeFloat)) {
-        .ComptimeFloat, .Float, .CDouble => true,
+        .ComptimeFloat, .Float => true,
         else => false,
     };
 }
@@ -4130,7 +4239,7 @@ pub fn makeMutable(_: *const Typechecker, info: TypeInfo) TypeInfo {
     return switch (info) {
         .Any => .{ .Any = true },
         .Bool => .{ .Bool = true },
-        .Float => .{ .Float = true },
+        .Float => |flt| .{ .Float = .{ .mutable = true, .size = flt.size } },
         .Struct => |str| .{
             .Struct = .{
                 .mutable = true,
@@ -4198,7 +4307,7 @@ pub fn makeMutable(_: *const Typechecker, info: TypeInfo) TypeInfo {
                 .signed = int.signed,
             },
         },
-        .ComptimeFloat => .{ .Float = true },
+        .ComptimeFloat => .{ .Float = .{ .mutable = true, .size = 64 } },
         .ComptimeInt => .{
             .Integer = .{
                 .mutable = true,
@@ -4210,7 +4319,6 @@ pub fn makeMutable(_: *const Typechecker, info: TypeInfo) TypeInfo {
         .CUInt => .{ .CUInt = true },
         .CChar => .{ .CChar = true },
         .CUChar => .{ .CUChar = true },
-        .CDouble => .{ .CDouble = true },
         .CLong => .{ .CLong = true },
         .CULong => .{ .CULong = true },
         .CShort => .{ .CShort = true },
@@ -4251,7 +4359,6 @@ pub fn sizeOf(self: *Typechecker, of: TypeID) Error!u32 {
         .CSize => @bitSizeOf(usize),
         .CUShort, .CShort => @bitSizeOf(c_ushort),
         .CULong, .CLong => @bitSizeOf(c_ulong),
-        .CDouble => @bitSizeOf(f64),
         .CChar, .CUChar => @bitSizeOf(c_char),
         .CInt, .CUInt => @bitSizeOf(c_uint),
         .Pointer => |ptr| switch (ptr.size) {
@@ -4260,7 +4367,7 @@ pub fn sizeOf(self: *Typechecker, of: TypeID) Error!u32 {
         },
         .Function => @bitSizeOf(@TypeOf(&sizeOf)),
         .Enum => @bitSizeOf(u32),
-        .Float => @bitSizeOf(f32),
+        .Float => |flt| flt.size,
         .ComptimeFloat => @bitSizeOf(f64),
         .Integer => |int| int.size,
         .Bool => @bitSizeOf(c_char),
@@ -4339,13 +4446,12 @@ pub fn alignOf(self: *Typechecker, of: TypeID) Error!u32 {
         .CSize => @alignOf(usize),
         .CUShort, .CShort => @alignOf(c_ushort),
         .CULong, .CLong => @alignOf(c_ulong),
-        .CDouble => @alignOf(f64),
         .CChar, .CUChar => @alignOf(c_char),
         .CInt, .CUInt => @alignOf(c_uint),
         .Pointer => @alignOf(*void),
         .Function => @alignOf(@TypeOf(&alignOf)),
         .Enum => @alignOf(u32),
-        .Float => @alignOf(f32),
+        .Float => |flt| flt.size / 8,
         .ComptimeFloat => @alignOf(f64),
         .Integer => |int| int.size / 8, // assuming int.size is in bits
         .Bool => @alignOf(bool),
@@ -4575,7 +4681,6 @@ pub fn typeName(self: *Typechecker, allocator: Allocator, typeID: TypeID) Error!
         .CShort => "c_short",
         .CULong => "c_ulong",
         .CLong => "c_long",
-        .CDouble => "c_double",
         .CUInt => "c_uint",
         .CInt => "c_int",
         .CUChar => "c_uchar",
@@ -4646,7 +4751,14 @@ pub fn typeName(self: *Typechecker, allocator: Allocator, typeID: TypeID) Error!
         .Type => "type",
         .Any => "any",
         .Bool => "bool",
-        .Float => "float",
+        .Float => |flt| blk: {
+            const mut = if (flt.mutable) "mut " else "";
+
+            break :blk std.fmt.allocPrint(allocator, "{s}f{d}", .{
+                mut,
+                flt.size,
+            }) catch return Error.AllocatorFailure;
+        },
         .Noreturn => "noreturn",
         .Void => "void",
 

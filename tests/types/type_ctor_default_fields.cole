@@ -1,0 +1,17 @@
+import std::debug;
+
+let Defaulted = struct {
+    teto: []u8 = "Teto",
+    nope: u32,
+    sup: []u8 = "Sup",
+};
+
+let main = fn (args: [][]u8) -> i32 {
+    let def: Defaulted = (_, 2, "Yo");
+    let def2: Defaulted = (_, 2, _);
+    let def3: Defaulted = ("Tito", 2, _);
+    std::debug::print("%", (Defaulted))((def));
+    std::debug::print("%", (Defaulted))((def2));
+    std::debug::print("%", (Defaulted))((def3));
+    return 0;
+};
