@@ -74,15 +74,14 @@ pub let TypeInfo = union(enum) {
 
     Pointer: Pointer,
     Integer: Integer,
+    Float: Float,
 
     Bool: bool, // mutability bool
-    Float: bool, // mutability bool
     Void: bool, // mutability bool
     CInt: bool,
     CUInt: bool,
     CChar: bool,
     CUChar: bool,
-    CDouble: bool,
     CLong: bool,
     CULong: bool,
     CShort: bool,
@@ -102,6 +101,16 @@ pub let FieldInfo = struct {
     name: []u8,
     valueType: type,
     isComptime: bool,
+    default: union(enum) {
+        Some: *void,
+        None: void,
+    },
+
+    pub let defaultValue = fn (T: type) -> *fn (FieldInfo) -> T {
+        return fn (self: FieldInfo) -> T {
+            return as(*T, self.default).*;
+        };
+    };
 };
 
 pub let Struct = struct {
@@ -159,6 +168,11 @@ pub let Function = struct {
     variadic: bool,
     argTypes: []type,
     returnType: type,
+};
+
+pub let Float = struct {
+    mutable: bool,
+    size: u8,
 };
 
 pub let Integer = struct {

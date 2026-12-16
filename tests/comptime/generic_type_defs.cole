@@ -17,7 +17,7 @@ let Box = fn (T: type) -> type {
 };
 
 let IntBox = Box(i32);
-let FloatBox = Box(float);
+let FloatBox = Box(f32);
 
 let main = fn (args: [][]u8) -> i32 {
     let a = IntBox::twice(#(@noComptime) 41);

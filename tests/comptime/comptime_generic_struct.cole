@@ -5,7 +5,7 @@ import std::c as C;
 let pi = fn (n: c_long) -> void {
     Console::log(String::intToStr(n, C::Allocator));
 };
-let pf = fn (f: float) -> void {
+let pf = fn (f: f32) -> void {
     Console::log(String::floatToStr(f, C::Allocator));
 };
 
@@ -15,7 +15,7 @@ let Pair = fn (T: type) -> type {
 
 let main = fn (args: [][]u8) -> i32 {
     let p = Pair(i32)(1, 2);
-    let q = Pair(float)(1.5, 2.5);
+    let q = Pair(f32)(1.5, 2.5);
     pi(p.a + p.b);
     pf(q.a + q.b);
     return 0;

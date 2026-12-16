@@ -22,7 +22,7 @@ const Arena = std.heap.ArenaAllocator;
 const Error = common.CompilerError;
 const TypeID = types.TypeID;
 const TypeInfo = types.TypeInfo;
-const JIR = backend.C.JIR;
+const JIR = @import("../../codegen/c/jir.zig");
 const Comptime = @import("../comptime.zig");
 
 const FlagMap = std.bit_set.IntegerBitSet(8);
@@ -1421,7 +1421,7 @@ fn evalLiteral(self: *Folder, tokenPtr: defines.TokenPtr, maybeExpected: ?TypeID
     const lexeme = token.lexeme(self.typechecker.context, self.typechecker.currentFile);
     const value: Comptime.Value = switch (token.type) {
         .True, .False => .{ .Bool = token.type == .True },
-        .Float => .{ .Float = std.fmt.parseFloat(f32, lexeme) catch unreachable },
+        .Float => .{ .Float = std.fmt.parseFloat(f64, lexeme) catch unreachable },
         .Integer => .{ .Int = std.fmt.parseInt(i64, lexeme, 0) catch |err| switch (err) {
             error.Overflow => {
                 self.report("Given literal '{s}' is too big for comptime evaluation.", .{lexeme});
@@ -1759,6 +1759,9 @@ fn evalStructType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Val
             .name = try self.typechecker.builder.internString(symbolName),
             .valueType = fieldType,
             .isComptime = self.typechecker.typeTable.get(fieldType).isComptime(&self.typechecker.typeTable.slice()),
+            .default =
+                if (symbol.default == 0) null
+                else try self.eval(symbol.default, fieldType),
         };
     }
 
@@ -1910,6 +1913,7 @@ fn evalUnionType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Valu
             .name = try self.typechecker.builder.internString("tag"),
             .valueType = tag,
             .isComptime = false,
+            .default = null,
         };
     }
 
@@ -1933,6 +1937,9 @@ fn evalUnionType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Valu
             .name = try self.typechecker.builder.internString(symbolName),
             .valueType = fieldType,
             .isComptime = self.typechecker.typeTable.get(fieldType).isComptime(&self.typechecker.typeTable.slice()),
+            .default =
+                if (symbol.default == 0) null
+                else try self.eval(symbol.default, fieldType),
         };
     }
 
@@ -2349,6 +2356,7 @@ pub fn evalNewTuple(self: *Folder, range: defines.Range) Error!Comptime.Value.Pt
             .isComptime = self.typechecker.typeTable.get(fieldType).isComptime(&self.typechecker.typeTable.slice()),
             .public = true,
             .valueType = fieldType,
+            .default = null,
         };
     }
 
@@ -2590,10 +2598,23 @@ pub fn evalTypeInfo(self: *Folder, extraPtr: defines.OpaquePtr) Error!Comptime.V
                     .EnumLiteral, .ComptimeFloat,
                     .ComptimeInt => break :Value @intFromEnum(Comptime.Value.Implicit.Void),
 
-                    .Bool, .Float, .Void, .CInt, .CUInt,
-                    .CChar, .CUChar, .CDouble, .CLong,
+                    .Bool, .Void, .CInt, .CUInt,
+                    .CChar, .CUChar, .CLong,
                     .CULong, .CShort, .CUShort, .CSize,
                     .Any => .{ .Bool = typeToGetInfoOf.isMutable() },
+
+                    .Float => |flt| Comptime.Value{
+                        .Struct = .{
+                            .Type = self.typechecker.findType("builtin::Float")
+                                        orelse return common.debug.ShouldBeImpossible(undefined, @src()),
+                            .Fields = range: {
+                                const start: u32 = @intCast(self.memory.items.len);
+                                _ = try self.appendValue(.{ .Bool = flt.mutable });
+                                _ = try self.appendValue(.{ .Int = flt.size });
+                                break :range .{ .start = start, .end = start + 2 };
+                            },
+                        },
+                    },
 
                     .Pointer => |ptr| Comptime.Value{
                         .Struct = .{
@@ -2822,7 +2843,7 @@ pub fn evalNewType(self: *Folder, extraPtr: defines.OpaquePtr) Error!Comptime.Va
         inline .ComptimeInt, .ComptimeFloat, .EnumLiteral, .Noreturn, .Type => |t|
             @unionInit(TypeInfo, @tagName(t), {}),
 
-        inline .Bool, .Float, .Void, .CInt, .CUInt, .CChar, .CUChar, .CDouble,
+        inline .Bool, .Void, .CInt, .CUInt, .CChar, .CUChar,
         .CLong, .CULong, .CShort, .CUShort, .CSize, .Any => |t|
             @unionInit(TypeInfo, @tagName(t), try self.newTypeBool(self.getValue(info.Value))),
 
@@ -2858,6 +2879,23 @@ pub fn evalNewType(self: *Folder, extraPtr: defines.OpaquePtr) Error!Comptime.Va
                         self.report("Array length '{d}' is out of the supported range.", .{len});
                         return Error.SizeViolation;
                     },
+                },
+            };
+        },
+
+        .Float => flt: {
+            const val = self.getValue(info.Value);
+            const size = try self.newTypeInt(try self.newTypeField(val, 1));
+
+            if (size != 32 and size != 64) {
+                self.report("Float bit size '{d}' is not supported, expected 32 or 64.", .{size});
+                return Error.InvalidSpecifier;
+            }
+
+            break :flt .{
+                .Float = .{
+                    .mutable = try self.newTypeBool(try self.newTypeField(val, 0)),
+                    .size = @intCast(size),
                 },
             };
         },
@@ -3068,6 +3106,7 @@ fn newTypeFieldInfos(self: *Folder, value: Comptime.Value) Error![]const types.F
             ),
             .valueType = valueType,
             .isComptime = self.typechecker.typeTable.get(valueType).isComptime(&self.typechecker.typeTable.slice()),
+            .default = null // @TODO
         };
     }
 
@@ -3213,7 +3252,7 @@ pub fn constructFromList(self: *Folder, typeID: TypeID, _range: defines.Range) E
             return self.evalNewTuple(range);
         },
 
-        .Noreturn, .CChar, .CUChar, .CDouble, .CInt, .CLong,
+        .Noreturn, .CChar, .CUChar, .CInt, .CLong,
         .CShort, .CSize, .CUInt, .CULong, .CUShort,
         .Function,
         .Bool, .Float, .Integer,
@@ -3233,10 +3272,15 @@ fn constructStruct(
         catch return Error.AllocatorFailure;
 
     for (0..range.len()) |idx| {
-        addrs[idx] = try self.eval(
-            ast.extra[range.at(@intCast(idx))],
-            str.fields[idx].valueType
-        );
+        if (ast.extra[range.at(@intCast(idx))] == 0) {
+            addrs[idx] = str.fields[idx].default.?;
+        }
+        else {
+            addrs[idx] = try self.eval(
+                ast.extra[range.at(@intCast(idx))],
+                str.fields[idx].valueType
+            );
+        }
     }
 
     const start = self.memory.items.len;
@@ -3264,7 +3308,9 @@ fn constructUnion(
 ) Error!Comptime.Value.Ptr {
     const tag = self.getValue(try self.eval(ast.extra[range.at(0)], uni.tag)).Enum.Value;
     const fieldType = uni.fields[tag + 1].valueType;
-    const value = try self.constructFromList(fieldType, range.subRange(1));
+    const value =
+        if (range.at(1) == 0) uni.fields[tag + 1].default.?
+        else try self.constructFromList(fieldType, range.subRange(1));
 
     return self.appendValue(.{
         .Union = .{
@@ -3700,7 +3746,7 @@ pub fn constructUndefined(self: *Folder, valueType: TypeID) Error!Comptime.Value
         .Bool => self.appendValue(.{ .Bool = false }),
         .CUInt, .CUChar, .CChar, .CLong, .CInt, .CShort, .CSize,
         .CULong, .CUShort, .Integer, .ComptimeInt  => self.appendValue(.{ .Int = 0 }),
-        .CDouble, .Float, .ComptimeFloat => self.appendValue(.{ .Float = 0 }),
+        .Float, .ComptimeFloat => self.appendValue(.{ .Float = 0 }),
         .Pointer => |ptr| switch (ptr.size) {
             .Slice => switch (self.typechecker.typeTable.get(ptr.child)) {
                 .Integer => |i|
@@ -3853,6 +3899,7 @@ fn handleScopeDecls(
             .name = newName,
             .valueType = comptime Builtin.Type("__incomplete"),
             .isComptime = false,
+            .default = null,
         });
     }
 
@@ -4431,8 +4478,7 @@ pub const builtinTypes = [_]struct {
     .{ .name = "c_char", .info = .{ .CChar = false }, },
     // c_uchar
     .{ .name = "c_uchar", .info = .{ .CUChar = false }, },
-    // c_double
-    .{ .name = "c_double", .info = .{ .CDouble = false }, },
+    .{ .name = "f64", .info = .{ .Float = .{ .mutable = false, .size = 64, } }, },
     // c_long
     .{ .name = "c_long", .info = .{ .CLong = false }, },
     // c_ulong
@@ -4447,8 +4493,7 @@ pub const builtinTypes = [_]struct {
     .{ .name = "usize", .info = .{ .Integer = .{ .mutable = false, .size = @bitSizeOf(usize), .signed = false, } } },
     // isize
     .{ .name = "isize", .info = .{ .Integer = .{ .mutable = false, .size = @bitSizeOf(isize), .signed = true, } } },
-    // flaot
-    .{ .name = "float", .info = .{ .Float = false } },
+    .{ .name = "f32", .info = .{ .Float = .{ .mutable = false, .size = 32, } } },
     // void
     .{ .name = "void", .info = .{ .Void = false, } },
     // comptime int

@@ -8,7 +8,7 @@ let Opt = fn (T: type) -> type {
 };
 
 let main = fn (args: [][]u8) -> i32 {
-    Console::log(typeName(typeInfo(Opt(float)).Union.fields[1].valueType));
+    Console::log(typeName(typeInfo(Opt(f32)).Union.fields[1].valueType));
     Console::log(typeName(typeInfo(Opt(bool)).Union.fields[1].valueType));
     return 0;
 };

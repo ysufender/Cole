@@ -11,7 +11,7 @@ const TypeID = @import("type.zig").TypeID;
 const Comptime = @import("comptime.zig");
 const Declaration = @import("resolver.zig").Declaration;
 const Stack = @import("../util/stack.zig").Stack;
-const JIR = backend.C.JIR;
+const JIR = @import("../codegen/c/jir.zig");
 const Error = common.CompilerError;
 const Resolver = @import("../typechecker/resolver.zig");
 
@@ -109,12 +109,15 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
             .CUShort => .{ .Integer = .{ .c_ushort = @intCast(val) } },
             .CSize => .{ .Integer = .{ .c_size = @intCast(val) } },
 
-            .CDouble => .{ .Float = .{ .f64 = @floatFromInt(val) } },
-            .Float => .{
-                .Float = .{ .f32 = @floatFromInt(value.Int) },
+            .Float => |flt| .{
+                .Float = switch (flt.size) {
+                    32 => .{ .f32 = @floatFromInt(val) },
+                    64 => .{ .f64 = @floatFromInt(val) },
+                    else => return common.debug.ShouldBeImpossible(undefined, @src()),
+                },
             },
             .ComptimeFloat => .{
-                .Float = .{ .f64 = @floatFromInt(value.Int) },
+                .Float = .{ .f64 = @floatFromInt(val) },
             },
 
             .Bool => .{
@@ -127,7 +130,16 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
             },
         },
 
-        .Float => |val| .{ .Float = .{ .f32 = @floatCast(val) } },
+        .Float => |val| .{
+            .Float = switch (ofType) {
+                .Float => |flt| switch (flt.size) {
+                    32 => .{ .f32 = @floatCast(val) },
+                    64 => .{ .f64 = val },
+                    else => return common.debug.ShouldBeImpossible(undefined, @src()),
+                },
+                else => .{ .f64 = val },
+            },
+        },
         .Undefined => |valueType| .{ .Undefined = valueType },
         .Struct => |str| @"struct": {
             const fieldConsts = self.typechecker.builder.allocator.alloc(JIR.Constant.Ptr, str.Fields.len())
@@ -1666,7 +1678,7 @@ fn call(self: *Lowerer, stmt: bool, exprPtr: defines.ExpressionPtr, extraPtr: de
                 if (argType != targetType) {
                     const fromScalar = switch (self.typechecker.typeTable.get(argType)) {
                         .Bool, .Float, .Integer, .CInt, .CUInt,
-                        .CChar, .CUChar, .CDouble, .CLong, .CULong,
+                        .CChar, .CUChar, .CLong, .CULong,
                         .CShort, .CUShort, .CSize,
                         .ComptimeInt, .ComptimeFloat => true,
                         else => false,
@@ -1674,7 +1686,7 @@ fn call(self: *Lowerer, stmt: bool, exprPtr: defines.ExpressionPtr, extraPtr: de
 
                     const toScalar = switch (self.typechecker.typeTable.get(targetType)) {
                         .Bool, .Float, .Integer, .CInt, .CUInt,
-                        .CChar, .CUChar, .CDouble, .CLong, .CULong,
+                        .CChar, .CUChar, .CLong, .CULong,
                         .CShort, .CUShort, .CSize => true,
                         else => false,
                     };
@@ -2162,11 +2174,6 @@ fn indexing(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
 
     const index = index: {
         const rawIndex = try self.expression(indexPtr, indexType);
-
-        if (self.typechecker.context.settings.buildInfo.backend == .C) {
-            break :index rawIndex;
-        }
-
         const byteOffset = try self.elementOffset(rawIndex, indexedTypeChild);
         break :index byteOffset;
     };
@@ -2447,7 +2454,7 @@ fn elementOffset(self: *Lowerer, rawIndex: JIR.Ptr, elementType: TypeID) Error!J
 fn isScalarType(self: *Lowerer, typeID: TypeID) bool {
     return switch (self.typechecker.typeTable.get(typeID)) {
         .Bool, .Float, .Integer, .CInt, .CUInt,
-        .CChar, .CUChar, .CDouble, .CLong, .CULong,
+        .CChar, .CUChar, .CLong, .CULong,
         .CShort, .CUShort, .CSize => true,
         else => false,
     };

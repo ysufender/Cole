@@ -2,13 +2,13 @@ import std::io::console as Console;
 import std::string as String;
 import std::c as C;
 
-let pf = fn (f: float) -> void {
+let pf = fn (f: f32) -> void {
     Console::log(String::floatToStr(f, C::Allocator));
 };
 
 let main = fn (args: [][]u8) -> i32 {
-    let x: float = 1.5;
-    let y: float = 2.25;
+    let x: f32 = 1.5;
+    let y: f32 = 2.25;
     pf(x + y);
     pf(x * y);
     pf(y - x);

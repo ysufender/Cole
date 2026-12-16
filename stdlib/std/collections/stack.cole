@@ -16,7 +16,7 @@ pub let Stack = fn (T: type) -> type {
 
         pub let empty = Self(undefined, 0);
 
-        pub let init = fn (gpa: Allocator, size: u32) -> Opt(Self) {
+        pub let init = fn (gpa: Allocator, size: u32) -> Opt(mut Self) {
             if size == 0 {
                 return (@Some, empty);
             }

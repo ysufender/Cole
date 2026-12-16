@@ -59,7 +59,6 @@ pub let parse = fn (T: type) -> Parser(T) {
         @Array -> parseArray(T),
         @Bool -> parseBool(T),
         @Float -> parseFloat(T),
-        @CDouble -> parseFloat(T),
         @Integer -> parseInt(T),
         @CInt -> parseInt(T),
         @CUInt -> parseInt(T),

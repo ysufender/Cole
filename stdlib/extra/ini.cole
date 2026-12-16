@@ -37,7 +37,7 @@ pub let Reference = struct {
 
 pub let Value = union(enum) {
     Integer  : i32,
-    Float    : float,
+    Float    : f32,
     String   : []u8,
     Ref      : Reference, 
     List     : []Value,

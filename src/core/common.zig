@@ -159,5 +159,6 @@ pub const CompilerError = error {
     InvalidAlignment,
     RunError,
     ExportOfPrivateFunction,
+    MissingDefaultValue,
     Terminate,
 };

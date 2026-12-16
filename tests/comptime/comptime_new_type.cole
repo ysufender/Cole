@@ -6,7 +6,7 @@ let print = std::debug::print;
 
 let main = fn (args: [][]u8) -> i32 {
     let NewTypeInfoFields = [2]builtin::FieldInfo(
-        (true, "age", u8, false),
+        (true, "age", u32, false),
         (false, "name", []u8, false),
     );
 

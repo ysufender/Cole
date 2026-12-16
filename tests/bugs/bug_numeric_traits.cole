@@ -9,13 +9,13 @@ import std::numeric as Num;
 
 let main = fn (args: [][]u8) -> i32 {
     pb(Num::Integer::Check(i32));
-    pb(Num::Integer::Check(float));
-    pb(Num::Floating::Check(float));
+    pb(Num::Integer::Check(f32));
+    pb(Num::Floating::Check(f32));
     pb(Num::Numeric::Check(u8));
     pb(Num::Numeric::Check(bool));
     pb(Num::Signed::Check(i32));
     pb(Num::Signed::Check(u32));
     pb(Num::Unsigned::Check(u32));
-    pb(Num::Unsigned::Check(float));
+    pb(Num::Unsigned::Check(f32));
     return 0;
 };

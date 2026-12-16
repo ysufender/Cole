@@ -1,2 +1,2 @@
 twice i32: ok
-twice float: ok
+twice f32: ok

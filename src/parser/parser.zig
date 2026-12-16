@@ -83,6 +83,7 @@ pub const VariableSignature = struct {
     public: bool,
     name: defines.TokenPtr,
     type: defines.ExpressionPtr,
+    default: defines.ExpressionPtr,
 };
 
 pub const AST = struct {
@@ -538,7 +539,7 @@ fn continueStatement(self: *Parser) StatementResult {
 }
 
 fn variable(self: *Parser, public: bool) StatementResult {
-    const signature = try self.variableSignature(public, false);
+    const signature = try self.variableSignature(public, false, false);
 
     _ = try self.consume(.Equal, error.MissingAssignment, "Expected assignment in variable definition.");
     const expr = try self.ifExpression();
@@ -987,7 +988,13 @@ fn expressionList(self: *Parser) ExpressionResult {
 
     const exprsStart = self.scratch.items.len;
     while (!self.check(.RParen)) {
-        self.scratch.append(self.allocator(), try self.ifExpression()) catch return error.AllocatorFailure;
+        if (self.match(&.{.Discard})) {
+            self.scratch.append(self.allocator(), 0) catch return Error.AllocatorFailure;
+        }
+        else {
+            self.scratch.append(self.allocator(), try self.ifExpression()) catch return error.AllocatorFailure;
+        }
+
         if (!self.match(&.{.Comma})) {
             break;
         }
@@ -1038,7 +1045,7 @@ fn function(self: *Parser) ExpressionResult {
         .LParen => {
             const paramsStart = self.scratch.items.len;
             while (!self.check(.RParen)) {
-                self.scratch.append(self.allocator(), try self.variableSignature(false, true)) catch return error.AllocatorFailure;
+                self.scratch.append(self.allocator(), try self.variableSignature(false, true, true)) catch return error.AllocatorFailure;
                 if (!self.match(&.{.Comma})) break;
             }
             _ = try self.consume(.RParen, error.MissingParenthesis, "Expected closing parenthesis ')' after parameter list.");
@@ -1091,10 +1098,6 @@ fn structDefinition(self: *Parser) ExpressionResult {
                         _ = self.advance();
                         try definitions.append(try self.variable(true));
                     },
-                    //.Identifier => {
-                    //    try fieldList.push(try self.variableSignature(true, true));
-                    //    if (!self.match(&.{.Comma})) break;
-                    //},
                     else => {
                         _ = self.advance();
                         self.report("Expected a definition after 'pub' specifier.", .{});
@@ -1107,7 +1110,7 @@ fn structDefinition(self: *Parser) ExpressionResult {
                 try definitions.append(try self.variable(false));
             },
             .Identifier => {
-                try fieldList.push(try self.variableSignature(false, true));
+                try fieldList.push(try self.variableSignature(false, true, true));
                 if (!self.match(&.{.Comma})) break;
             },
             else => {
@@ -1233,7 +1236,7 @@ fn unionDefinition(self: *Parser) ExpressionResult {
 
     // For some reason, variablesTmp overwrites the extra buffer.
     // Fixed buffer for temporary fix.
-    // TODO: fix this
+    // @TODO: fix this
     var variablesTmp = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
     var definitions = collections.ReverseStackArray(defines.OpaquePtr, defines.subscopeMax).init();
 
@@ -1257,7 +1260,7 @@ fn unionDefinition(self: *Parser) ExpressionResult {
                 try definitions.append(try self.variable(false));
             },
             .Identifier => {
-                try variablesTmp.push(try self.variableSignature(true, true));
+                try variablesTmp.push(try self.variableSignature(true, true, true));
                 if (!self.match(&.{.Comma})) break;
             },
             else => {
@@ -1641,7 +1644,11 @@ fn alloc(self: *Parser, comptime T: type) common.CompilerError!defines.OpaquePtr
     }
 }
 
-fn variableSignature(self: *Parser, public: bool, enforceType: bool) common.CompilerError!defines.SignaturePtr {
+fn variableSignature(self: *Parser, public: bool, enforceType: bool, canDefault: bool) common.CompilerError!defines.SignaturePtr {
+    if (canDefault) {
+        assert(enforceType);
+    }
+
     const name = 
         if (self.match(&.{.Identifier})) self.previous()
         else {
@@ -1661,11 +1668,16 @@ fn variableSignature(self: *Parser, public: bool, enforceType: bool) common.Comp
             break :res try self.ifExpression();
         };
 
+    const default =
+        if (canDefault and self.match(&.{.Equal})) try self.ifExpression()
+        else 0;
+
     const signature = try self.alloc(VariableSignature);
     self.signaturePool.set(signature, .{
         .public = public,
         .name = name,
         .type = varType,
+        .default = default,
     });
 
     return signature;

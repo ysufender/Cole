@@ -80,7 +80,7 @@ const TypecheckStatus = struct {
     result: TypeID,
 };
 
-pub const JIR = backend.C.JIR;
+const JIR = @import("../codegen/c/jir.zig");
 
 const Typechecker = @This();
 
@@ -112,7 +112,7 @@ lastToken: defines.TokenPtr,
 callstack: Callstack,
 flags: FlagMap,
 
-builder: backend.C.JIR.Builder,
+builder: @import("../codegen/c/jir.zig").Builder,
 lowerer: Lowerer,
 typenameMap: TypeNameMap,
 
@@ -185,7 +185,7 @@ pub fn typecheck(self: *Typechecker, allocator: Allocator) Error!JIR {
         return Error.MissingDefinition;
     }
 
-    self.builder = try backend.C.JIR.Builder.init(self.arena.child_allocator, self.context.counts, self);
+    self.builder = try JIR.Builder.init(self.arena.child_allocator, self.context.counts, self);
     self.folder = try Comptime.Folder.init(self, allocator);
     self.executer = try Comptime.Executer.init(self, allocator);
     self.lowerer = try Lowerer.init(self);
@@ -489,6 +489,7 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
                     .valueType = def.valueType,
                     .public = def.public,
                     .isComptime = def.isComptime,
+                    .default = def.default,
                 };
 
                 const rres = self.symbols.lookup.fetchRemove(.{
@@ -569,7 +570,12 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
                 self.report("Main function can't be exported.", .{});
                 return Error.ExportOfMainFunction;
             }
-            else if (!decl.public and self.hasMetadata(func.expr, "@export")) {
+            else if (!decl.public and meta: {
+                const prevf = self.currentFile;
+                self.currentFile = func.source;
+                defer self.currentFile = prevf;
+                break :meta self.hasMetadata(func.expr, "@export");
+            }) {
                 self.report("Attempt to export private function '{s}'", .{
                     newName,
                 });
@@ -1327,6 +1333,7 @@ pub fn typecheckTupleDefinition(self: *Typechecker, exprListPtr: defines.OpaqueP
             .isComptime = self.typeTable.get(fieldType).isComptime(&self.typeTable.slice()),
             .public = true,
             .valueType = fieldType,
+            .default = null,
         };
     }
 
@@ -1583,15 +1590,29 @@ fn typecheckStructInitialization(self: *Typechecker, ast: *const Parser.AST, str
     }
 
     for (str.fields, 0..) |field, index| {
+        // @Note Discard token, use default field value if present
         const initializerType =
-            if (field.isComptime) try self.typecheckValue(try self.folder.eval(
-                ast.extra[range.at(@intCast(index))],
-                field.valueType,
-            ), field.valueType)
-            else try self.typecheckExpression(
-                ast.extra[range.at(@intCast(index))],
-                field.valueType,
-            );
+            if (ast.extra[range.at(@intCast(index))] == 0) initializerType: {
+                if (field.default != null) {
+                    break :initializerType field.valueType;
+                }
+
+                self.report("Attempt to use default value in initialization for field '{s}' with no default value.", .{
+                    self.builder.getInternedString(field.name),
+                });
+                return Error.MissingDefaultValue;
+            }
+            else initializerType: {
+                break :initializerType
+                    if (field.isComptime) try self.typecheckValue(try self.folder.eval(
+                        ast.extra[range.at(@intCast(index))],
+                        field.valueType,
+                    ), field.valueType)
+                    else try self.typecheckExpression(
+                        ast.extra[range.at(@intCast(index))],
+                        field.valueType,
+                    );
+            };
 
         if (self.suitable(field.valueType, initializerType)) {
             continue;
@@ -1684,7 +1705,18 @@ fn typecheckUnionInitialization(self: *Typechecker, ast: *const Parser.AST, uni:
     };
 
     const field = uni.fields[findex];
-    _ = try self.typecheckExpression(ast.extra[range.at(1)], field.valueType);
+    if (ast.extra[range.at(1)] == 0) {
+        if (field.default == null) {
+            self.report("Attempt to use default value in initialization for field '{s}' with no default value.", .{
+                self.builder.getInternedString(field.name),
+            });
+            return Error.MissingDefaultValue;
+        }
+    }
+    else {
+        _ = try self.typecheckExpression(ast.extra[range.at(1)], field.valueType);
+    }
+
     if (field.isComptime) {
         _ = try self.folder.constructFromList(
             field.valueType,
@@ -2178,6 +2210,7 @@ pub fn typecheckGetMetadata(self: *Typechecker, extraPtr: defines.OpaquePtr) Err
                 .isComptime = self.typeTable.get(dataType).isComptime(&self.typeTable.slice()),
                 .public = true,
                 .valueType = dataType,
+                .default = null,
             };
         }
 
@@ -3242,7 +3275,7 @@ pub fn typecheckUnary(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpe
 
     return switch (token) {
         .Minus => switch (rhs) {
-            .ComptimeFloat, .CDouble, .Float, .ComptimeInt => rhsType,
+            .ComptimeFloat, .Float, .ComptimeInt => rhsType,
             else =>
                 if (self.isInt(rhsType))
                     if (!self.isSigned(rhsType)) {
@@ -3748,7 +3781,6 @@ pub fn assertCastable(self: *Typechecker, from: TypeID, to: TypeID, unsafe: bool
                 Error.IncompatibleTypes
             ),
         },
-        .CDouble => try functional.throwIf(!self.isInt(to) and !self.isFloat(to), Error.IncompatibleTypes),
         .Union, .Struct => try self.assertStructurallyIdentical(from, to),
         .Bool => switch (toType) {
             .Integer => |int| try functional.throwIf(int.size <= 0, Error.SizeMismatch),
@@ -4061,7 +4093,7 @@ pub fn isInt(self: *const Typechecker, maybeInt: TypeID) bool {
 
 pub fn isFloat(self: *const Typechecker, maybeFloat: TypeID) bool {
     return switch (self.typeTable.get(maybeFloat)) {
-        .ComptimeFloat, .Float, .CDouble => true,
+        .ComptimeFloat, .Float => true,
         else => false,
     };
 }
@@ -4186,7 +4218,7 @@ pub fn makeMutable(_: *const Typechecker, info: TypeInfo) TypeInfo {
     return switch (info) {
         .Any => .{ .Any = true },
         .Bool => .{ .Bool = true },
-        .Float => .{ .Float = true },
+        .Float => |flt| .{ .Float = .{ .mutable = true, .size = flt.size } },
         .Struct => |str| .{
             .Struct = .{
                 .mutable = true,
@@ -4254,7 +4286,7 @@ pub fn makeMutable(_: *const Typechecker, info: TypeInfo) TypeInfo {
                 .signed = int.signed,
             },
         },
-        .ComptimeFloat => .{ .Float = true },
+        .ComptimeFloat => .{ .Float = .{ .mutable = true, .size = 64 } },
         .ComptimeInt => .{
             .Integer = .{
                 .mutable = true,
@@ -4266,7 +4298,6 @@ pub fn makeMutable(_: *const Typechecker, info: TypeInfo) TypeInfo {
         .CUInt => .{ .CUInt = true },
         .CChar => .{ .CChar = true },
         .CUChar => .{ .CUChar = true },
-        .CDouble => .{ .CDouble = true },
         .CLong => .{ .CLong = true },
         .CULong => .{ .CULong = true },
         .CShort => .{ .CShort = true },
@@ -4307,7 +4338,6 @@ pub fn sizeOf(self: *Typechecker, of: TypeID) Error!u32 {
         .CSize => @bitSizeOf(usize),
         .CUShort, .CShort => @bitSizeOf(c_ushort),
         .CULong, .CLong => @bitSizeOf(c_ulong),
-        .CDouble => @bitSizeOf(f64),
         .CChar, .CUChar => @bitSizeOf(c_char),
         .CInt, .CUInt => @bitSizeOf(c_uint),
         .Pointer => |ptr| switch (ptr.size) {
@@ -4316,7 +4346,7 @@ pub fn sizeOf(self: *Typechecker, of: TypeID) Error!u32 {
         },
         .Function => @bitSizeOf(@TypeOf(&sizeOf)),
         .Enum => @bitSizeOf(u32),
-        .Float => @bitSizeOf(f32),
+        .Float => |flt| flt.size,
         .ComptimeFloat => @bitSizeOf(f64),
         .Integer => |int| int.size,
         .Bool => @bitSizeOf(c_char),
@@ -4395,13 +4425,12 @@ pub fn alignOf(self: *Typechecker, of: TypeID) Error!u32 {
         .CSize => @alignOf(usize),
         .CUShort, .CShort => @alignOf(c_ushort),
         .CULong, .CLong => @alignOf(c_ulong),
-        .CDouble => @alignOf(f64),
         .CChar, .CUChar => @alignOf(c_char),
         .CInt, .CUInt => @alignOf(c_uint),
         .Pointer => @alignOf(*void),
         .Function => @alignOf(@TypeOf(&alignOf)),
         .Enum => @alignOf(u32),
-        .Float => @alignOf(f32),
+        .Float => |flt| flt.size / 8,
         .ComptimeFloat => @alignOf(f64),
         .Integer => |int| int.size / 8, // assuming int.size is in bits
         .Bool => @alignOf(bool),
@@ -4631,7 +4660,6 @@ pub fn typeName(self: *Typechecker, allocator: Allocator, typeID: TypeID) Error!
         .CShort => "c_short",
         .CULong => "c_ulong",
         .CLong => "c_long",
-        .CDouble => "c_double",
         .CUInt => "c_uint",
         .CInt => "c_int",
         .CUChar => "c_uchar",
@@ -4702,7 +4730,14 @@ pub fn typeName(self: *Typechecker, allocator: Allocator, typeID: TypeID) Error!
         .Type => "type",
         .Any => "any",
         .Bool => "bool",
-        .Float => "float",
+        .Float => |flt| blk: {
+            const mut = if (flt.mutable) "mut " else "";
+
+            break :blk std.fmt.allocPrint(allocator, "{s}f{d}", .{
+                mut,
+                flt.size,
+            }) catch return Error.AllocatorFailure;
+        },
         .Noreturn => "noreturn",
         .Void => "void",
 

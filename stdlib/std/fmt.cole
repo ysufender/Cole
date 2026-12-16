@@ -61,7 +61,6 @@ let formatWith = fn (T: type, quote: bool) -> Formatter(T) {
         @CSize    -> return formatInt(T, false);
         @Pointer  -> return formatPtr(T, quote);
         @Float    -> return formatFloat(T);
-        @CDouble  -> return formatFloat(T);
         @Bool     -> return fn (arg: bool, out: OStream) -> void {
             _ = Stream::Output::writebuffer(out, if (arg) "true" else "false");
         };
@@ -253,7 +252,7 @@ let formatFloat = fn (T: type) -> Formatter(T) {
     return fn (num: T, out: OStream) -> void {
         let precision: u32 = 9;
         let negative: bool = num < 0;
-        let value: mut c_double = cast(num);
+        let value: mut f64 = cast(num);
         if negative { value = -value; }
 
         if negative {
@@ -270,7 +269,7 @@ let formatFloat = fn (T: type) -> Formatter(T) {
         }
 
         let whole: mut c_ulong = cast(value);
-        let frac: mut c_double = value - cast(whole);
+        let frac: mut f64 = value - cast(whole);
 
         let fracDigits: mut u32 = 0;
         let i: mut u32 = 0;

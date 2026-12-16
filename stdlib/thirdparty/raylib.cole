@@ -8,30 +8,30 @@ pub let DEG2RAD = (PI / 180.0);
 pub let RAD2DEG = (180.0 / PI);
 
 pub let Vector2 = #(@extern) struct {
-    x: mut float,
-    y: mut float,
+    x: mut f32,
+    y: mut f32,
 };
 
 pub let Vector3 = #(@extern) struct {
-    x: mut float,
-    y: mut float,
-    z: mut float,
+    x: mut f32,
+    y: mut f32,
+    z: mut f32,
 };
 
 pub let Vector4 = #(@extern) struct {
-    x: mut float,
-    y: mut float,
-    z: mut float,
-    w: mut float,
+    x: mut f32,
+    y: mut f32,
+    z: mut f32,
+    w: mut f32,
 };
 
 pub let Quaternion = Vector4;
 
 pub let Matrix = #(@extern) struct {
-    m0: mut float, m4: mut float, m8: mut float, m12: mut float,
-    m1: mut float, m5: mut float, m9: mut float, m13: mut float,
-    m2: mut float, m6: mut float, m10: mut float, m14: mut float,
-    m3: mut float, m7: mut float, m11: mut float, m15: mut float,
+    m0: mut f32, m4: mut f32, m8: mut f32, m12: mut f32,
+    m1: mut f32, m5: mut f32, m9: mut f32, m13: mut f32,
+    m2: mut f32, m6: mut f32, m10: mut f32, m14: mut f32,
+    m3: mut f32, m7: mut f32, m11: mut f32, m15: mut f32,
 };
 
 pub let Color = #(@extern) struct {
@@ -70,10 +70,10 @@ pub let Color = #(@extern) struct {
 };
 
 pub let Rectangle = #(@extern) struct {
-    x: mut float,
-    y: mut float,
-    width: mut float,
-    height: mut float,
+    x: mut f32,
+    y: mut f32,
+    width: mut f32,
+    height: mut f32,
 };
 
 pub let Image = #(@extern) struct {
@@ -133,7 +133,7 @@ pub let Camera3D = #(@extern) struct {
     position: mut Vector3,
     target: mut Vector3,
     up: mut Vector3,
-    fovy: mut float,
+    fovy: mut f32,
     projection: mut c_int,
 };
 
@@ -142,28 +142,28 @@ pub let Camera = Camera3D;
 pub let Camera2D = #(@extern) struct {
     offset: mut Vector2,
     target: mut Vector2,
-    rotation: mut float,
-    zoom: mut float,
+    rotation: mut f32,
+    zoom: mut f32,
 };
 
 pub let Mesh = #(@extern) struct {
     vertexCount: mut c_int,
     triangleCount: mut c_int,
 
-    vertices: mut [@c]mut float,
-    texcoords: mut [@c]mut float,
-    texcoords2: mut [@c]mut float,
-    normals: mut [@c]mut float,
-    tangents: mut [@c]mut float,
+    vertices: mut [@c]mut f32,
+    texcoords: mut [@c]mut f32,
+    texcoords2: mut [@c]mut f32,
+    normals: mut [@c]mut f32,
+    tangents: mut [@c]mut f32,
     colors: mut [@c]mut c_uchar,
     indices: mut [@c]mut c_ushort,
 
     boneCount: mut c_int,
     boneIndices: mut [@c]mut c_uchar,
-    boneWeights: mut [@c]mut float,
+    boneWeights: mut [@c]mut f32,
 
-    animVertices: mut [@c]mut float,
-    animNormals: mut [@c]mut float,
+    animVertices: mut [@c]mut f32,
+    animNormals: mut [@c]mut f32,
 
     vaoId: mut c_uint,
     vboId: mut [@c]mut c_uint,
@@ -177,13 +177,13 @@ pub let Shader = #(@extern) struct {
 pub let MaterialMap = #(@extern) struct {
     texture: mut Texture2D,
     color: mut Color,
-    value: mut float,
+    value: mut f32,
 };
 
 pub let Material = #(@extern) struct {
     shader: mut Shader,
     maps: mut [@c]mut MaterialMap,
-    params: mut [4]mut float,
+    params: mut [4]mut f32,
 };
 
 pub let Transform = #(@extern) struct {
@@ -235,7 +235,7 @@ pub let Ray = #(@extern) struct {
 
 pub let RayCollision = #(@extern) struct {
     hit: mut bool,
-    distance: mut float,
+    distance: mut f32,
     point: mut Vector3,
     normal: mut Vector3,
 };
@@ -282,24 +282,24 @@ pub let Music = #(@extern) struct {
 pub let VrDeviceInfo = #(@extern) struct {
     hResolution: mut c_int,
     vResolution: mut c_int,
-    hScreenSize: mut float,
-    vScreenSize: mut float,
-    eyeToScreenDistance: mut float,
-    lensSeparationDistance: mut float,
-    interpupillaryDistance: mut float,
-    lensDistortionValues: mut [4]mut float,
-    chromaAbCorrection: mut [4]mut float,
+    hScreenSize: mut f32,
+    vScreenSize: mut f32,
+    eyeToScreenDistance: mut f32,
+    lensSeparationDistance: mut f32,
+    interpupillaryDistance: mut f32,
+    lensDistortionValues: mut [4]mut f32,
+    chromaAbCorrection: mut [4]mut f32,
 };
 
 pub let VrStereoConfig = #(@extern) struct {
     projection: mut [2]mut Matrix,
     viewOffset: mut [2]mut Matrix,
-    leftLensCenter: mut [2]mut float,
-    rightLensCenter: mut [2]mut float,
-    leftScreenCenter: mut [2]mut float,
-    rightScreenCenter: mut [2]mut float,
-    scale: mut [2]mut float,
-    scaleIn: mut [2]mut float,
+    leftLensCenter: mut [2]mut f32,
+    rightLensCenter: mut [2]mut f32,
+    leftScreenCenter: mut [2]mut f32,
+    rightScreenCenter: mut [2]mut f32,
+    scale: mut [2]mut f32,
+    scaleIn: mut [2]mut f32,
 };
 
 pub let FilePathList = #(@extern) struct {
@@ -728,7 +728,7 @@ pub let SetWindowMonitor = #(@extern) fn (monitor: c_int) -> void { };
 pub let SetWindowMinSize = #(@extern) fn (width: c_int, height: c_int) -> void { };
 pub let SetWindowMaxSize = #(@extern) fn (width: c_int, height: c_int) -> void { };
 pub let SetWindowSize = #(@extern) fn (width: c_int, height: c_int) -> void { };
-pub let SetWindowOpacity = #(@extern) fn (opacity: float) -> void { };
+pub let SetWindowOpacity = #(@extern) fn (opacity: f32) -> void { };
 pub let SetWindowFocused = #(@extern) fn () -> void { };
 pub let GetWindowHandle = #(@extern) fn () -> [@c]mut void { };
 pub let GetScreenWidth = #(@extern) fn () -> c_int { };
@@ -808,14 +808,14 @@ pub let GetCameraMatrix2D = #(@extern) fn (camera: Camera2D) -> Matrix { };
 
 // Timing-related functions
 pub let SetTargetFPS = #(@extern) fn (fps: c_int) -> void { };
-pub let GetFrameTime = #(@extern) fn () -> float { };
-pub let GetTime = #(@extern) fn () -> c_double { };
+pub let GetFrameTime = #(@extern) fn () -> f32 { };
+pub let GetTime = #(@extern) fn () -> f64 { };
 pub let GetFPS = #(@extern) fn () -> c_int { };
 
 // Custom frame control functions
 pub let SwapScreenBuffer = #(@extern) fn () -> void { };
 pub let PollInputEvents = #(@extern) fn () -> void { };
-pub let WaitTime = #(@extern) fn (seconds: c_double) -> void { };
+pub let WaitTime = #(@extern) fn (seconds: f64) -> void { };
 
 // Random values generation functions
 pub let SetRandomSeed = #(@extern) fn (seed: c_uint) -> void { };
@@ -926,9 +926,9 @@ pub let IsGamepadButtonReleased = #(@extern) fn (gamepad: c_int, button: c_int) 
 pub let IsGamepadButtonUp = #(@extern) fn (gamepad: c_int, button: c_int) -> bool { };
 pub let GetGamepadButtonPressed = #(@extern) fn () -> c_int { };
 pub let GetGamepadAxisCount = #(@extern) fn (gamepad: c_int) -> c_int { };
-pub let GetGamepadAxisMovement = #(@extern) fn (gamepad: c_int, axis: c_int) -> float { };
+pub let GetGamepadAxisMovement = #(@extern) fn (gamepad: c_int, axis: c_int) -> f32 { };
 pub let SetGamepadMappings = #(@extern) fn (mappings: [@c]c_char) -> c_int { };
-pub let SetGamepadVibration = #(@extern) fn (gamepad: c_int, leftMotor: float, rightMotor: float, duration: float) -> void { };
+pub let SetGamepadVibration = #(@extern) fn (gamepad: c_int, leftMotor: f32, rightMotor: f32, duration: f32) -> void { };
 
 // Input-related functions: mouse
 pub let IsMouseButtonPressed = #(@extern) fn (button: c_int) -> bool { };
@@ -941,8 +941,8 @@ pub let GetMousePosition = #(@extern) fn () -> Vector2 { };
 pub let GetMouseDelta = #(@extern) fn () -> Vector2 { };
 pub let SetMousePosition = #(@extern) fn (x: c_int, y: c_int) -> void { };
 pub let SetMouseOffset = #(@extern) fn (offsetX: c_int, offsetY: c_int) -> void { };
-pub let SetMouseScale = #(@extern) fn (scaleX: float, scaleY: float) -> void { };
-pub let GetMouseWheelMove = #(@extern) fn () -> float { };
+pub let SetMouseScale = #(@extern) fn (scaleX: f32, scaleY: f32) -> void { };
+pub let GetMouseWheelMove = #(@extern) fn () -> f32 { };
 pub let GetMouseWheelMoveV = #(@extern) fn () -> Vector2 { };
 pub let SetMouseCursor = #(@extern) fn (cursor: c_int) -> void { };
 
@@ -957,15 +957,15 @@ pub let GetTouchPointCount = #(@extern) fn () -> c_int { };
 pub let SetGesturesEnabled = #(@extern) fn (flags: c_uint) -> void { };
 pub let IsGestureDetected = #(@extern) fn (gesture: c_uint) -> bool { };
 pub let GetGestureDetected = #(@extern) fn () -> c_int { };
-pub let GetGestureHoldDuration = #(@extern) fn () -> float { };
+pub let GetGestureHoldDuration = #(@extern) fn () -> f32 { };
 pub let GetGestureDragVector = #(@extern) fn () -> Vector2 { };
-pub let GetGestureDragAngle = #(@extern) fn () -> float { };
+pub let GetGestureDragAngle = #(@extern) fn () -> f32 { };
 pub let GetGesturePinchVector = #(@extern) fn () -> Vector2 { };
-pub let GetGesturePinchAngle = #(@extern) fn () -> float { };
+pub let GetGesturePinchAngle = #(@extern) fn () -> f32 { };
 
 // Camera System Functions
 pub let UpdateCamera = #(@extern) fn (camera: *mut Camera, mode: c_int) -> void { };
-pub let UpdateCameraPro = #(@extern) fn (camera: *mut Camera, movement: Vector3, rotation: Vector3, zoom: float) -> void { };
+pub let UpdateCameraPro = #(@extern) fn (camera: *mut Camera, movement: Vector3, rotation: Vector3, zoom: f32) -> void { };
 
 // Basic Shapes Drawing Functions
 pub let SetShapesTexture = #(@extern) fn (texture: Texture2D, rec: Rectangle) -> void { };
@@ -975,75 +975,75 @@ pub let DrawPixel = #(@extern) fn (posX: c_int, posY: c_int, color: Color) -> vo
 pub let DrawPixelV = #(@extern) fn (position: Vector2, color: Color) -> void { };
 pub let DrawLine = #(@extern) fn (startPosX: c_int, startPosY: c_int, endPosX: c_int, endPosY: c_int, color: Color) -> void { };
 pub let DrawLineV = #(@extern) fn (startPos: Vector2, endPos: Vector2, color: Color) -> void { };
-pub let DrawLineEx = #(@extern) fn (startPos: Vector2, endPos: Vector2, thick: float, color: Color) -> void { };
+pub let DrawLineEx = #(@extern) fn (startPos: Vector2, endPos: Vector2, thick: f32, color: Color) -> void { };
 pub let DrawLineStrip = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, color: Color) -> void { };
-pub let DrawLineBezier = #(@extern) fn (startPos: Vector2, endPos: Vector2, thick: float, color: Color) -> void { };
+pub let DrawLineBezier = #(@extern) fn (startPos: Vector2, endPos: Vector2, thick: f32, color: Color) -> void { };
 pub let DrawLineDashed = #(@extern) fn (startPos: Vector2, endPos: Vector2, dashSize: c_int, spaceSize: c_int, color: Color) -> void { };
 pub let DrawTriangle = #(@extern) fn (v1: Vector2, v2: Vector2, v3: Vector2, color: Color) -> void { };
 pub let DrawTriangleGradient = #(@extern) fn (v1: Vector2, v2: Vector2, v3: Vector2, c1: Color, c2: Color, c3: Color) -> void { };
 pub let DrawTriangleLines = #(@extern) fn (v1: Vector2, v2: Vector2, v3: Vector2, color: Color) -> void { };
-pub let DrawTriangleLinesEx = #(@extern) fn (v1: Vector2, v2: Vector2, v3: Vector2, thick: float, color: Color) -> void { };
+pub let DrawTriangleLinesEx = #(@extern) fn (v1: Vector2, v2: Vector2, v3: Vector2, thick: f32, color: Color) -> void { };
 pub let DrawTriangleFan = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, color: Color) -> void { };
 pub let DrawTriangleStrip = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, color: Color) -> void { };
 pub let DrawRectangle = #(@extern) fn (posX: c_int, posY: c_int, width: c_int, height: c_int, color: Color) -> void { };
 pub let DrawRectangleV = #(@extern) fn (position: Vector2, size: Vector2, color: Color) -> void { };
 pub let DrawRectangleRec = #(@extern) fn (rec: Rectangle, color: Color) -> void { };
-pub let DrawRectanglePro = #(@extern) fn (rec: Rectangle, origin: Vector2, rotation: float, color: Color) -> void { };
+pub let DrawRectanglePro = #(@extern) fn (rec: Rectangle, origin: Vector2, rotation: f32, color: Color) -> void { };
 pub let DrawRectangleGradientV = #(@extern) fn (posX: c_int, posY: c_int, width: c_int, height: c_int, top: Color, bottom: Color) -> void { };
 pub let DrawRectangleGradientH = #(@extern) fn (posX: c_int, posY: c_int, width: c_int, height: c_int, left: Color, right: Color) -> void { };
 pub let DrawRectangleGradientEx = #(@extern) fn (rec: Rectangle, col1: Color, col2: Color, col3: Color, col4: Color) -> void { };
 pub let DrawRectangleLines = #(@extern) fn (posX: c_int, posY: c_int, width: c_int, height: c_int, color: Color) -> void { };
-pub let DrawRectangleLinesEx = #(@extern) fn (rec: Rectangle, thick: float, color: Color) -> void { };
-pub let DrawRectangleRounded = #(@extern) fn (rec: Rectangle, roundness: float, segments: c_int, color: Color) -> void { };
-pub let DrawRectangleRoundedLines = #(@extern) fn (rec: Rectangle, roundness: float, segments: c_int, color: Color) -> void { };
-pub let DrawRectangleRoundedLinesEx = #(@extern) fn (rec: Rectangle, roundness: float, segments: c_int, thick: float, color: Color) -> void { };
-pub let DrawPoly = #(@extern) fn (center: Vector2, sides: c_int, radius: float, rotation: float, color: Color) -> void { };
-pub let DrawPolyLines = #(@extern) fn (center: Vector2, sides: c_int, radius: float, rotation: float, color: Color) -> void { };
-pub let DrawPolyLinesEx = #(@extern) fn (center: Vector2, sides: c_int, radius: float, rotation: float, thick: float, color: Color) -> void { };
-pub let DrawCircle = #(@extern) fn (centerX: c_int, centerY: c_int, radius: float, color: Color) -> void { };
-pub let DrawCircleV = #(@extern) fn (center: Vector2, radius: float, color: Color) -> void { };
-pub let DrawCircleGradient = #(@extern) fn (center: Vector2, radius: float, inner: Color, outer: Color) -> void { };
-pub let DrawCircleSector = #(@extern) fn (center: Vector2, radius: float, startAngle: float, endAngle: float, segments: c_int, color: Color) -> void { };
-pub let DrawCircleSectorLines = #(@extern) fn (center: Vector2, radius: float, startAngle: float, endAngle: float, segments: c_int, color: Color) -> void { };
-pub let DrawCircleSectorLinesEx = #(@extern) fn (center: Vector2, radius: float, startAngle: float, endAngle: float, segments: c_int, thick: float, color: Color) -> void { };
-pub let DrawCircleLines = #(@extern) fn (centerX: c_int, centerY: c_int, radius: float, color: Color) -> void { };
-pub let DrawCircleLinesV = #(@extern) fn (center: Vector2, radius: float, color: Color) -> void { };
-pub let DrawCircleLinesEx = #(@extern) fn (center: Vector2, radius: float, thick: float, color: Color) -> void { };
-pub let DrawEllipse = #(@extern) fn (centerX: c_int, centerY: c_int, radiusH: float, radiusV: float, color: Color) -> void { };
-pub let DrawEllipseV = #(@extern) fn (center: Vector2, radiusH: float, radiusV: float, color: Color) -> void { };
-pub let DrawEllipseLines = #(@extern) fn (centerX: c_int, centerY: c_int, radiusH: float, radiusV: float, color: Color) -> void { };
-pub let DrawEllipseLinesV = #(@extern) fn (center: Vector2, radiusH: float, radiusV: float, color: Color) -> void { };
-pub let DrawEllipseLinesEx = #(@extern) fn (center: Vector2, radiusH: float, radiusV: float, thick: float, color: Color) -> void { };
-pub let DrawRing = #(@extern) fn (center: Vector2, innerRadius: float, outerRadius: float, startAngle: float, endAngle: float, segments: c_int, color: Color) -> void { };
-pub let DrawRingLines = #(@extern) fn (center: Vector2, innerRadius: float, outerRadius: float, startAngle: float, endAngle: float, segments: c_int, color: Color) -> void { };
-pub let DrawRingLinesEx = #(@extern) fn (center: Vector2, innerRadius: float, outerRadius: float, startAngle: float, endAngle: float, segments: c_int, thick: float, color: Color) -> void { };
+pub let DrawRectangleLinesEx = #(@extern) fn (rec: Rectangle, thick: f32, color: Color) -> void { };
+pub let DrawRectangleRounded = #(@extern) fn (rec: Rectangle, roundness: f32, segments: c_int, color: Color) -> void { };
+pub let DrawRectangleRoundedLines = #(@extern) fn (rec: Rectangle, roundness: f32, segments: c_int, color: Color) -> void { };
+pub let DrawRectangleRoundedLinesEx = #(@extern) fn (rec: Rectangle, roundness: f32, segments: c_int, thick: f32, color: Color) -> void { };
+pub let DrawPoly = #(@extern) fn (center: Vector2, sides: c_int, radius: f32, rotation: f32, color: Color) -> void { };
+pub let DrawPolyLines = #(@extern) fn (center: Vector2, sides: c_int, radius: f32, rotation: f32, color: Color) -> void { };
+pub let DrawPolyLinesEx = #(@extern) fn (center: Vector2, sides: c_int, radius: f32, rotation: f32, thick: f32, color: Color) -> void { };
+pub let DrawCircle = #(@extern) fn (centerX: c_int, centerY: c_int, radius: f32, color: Color) -> void { };
+pub let DrawCircleV = #(@extern) fn (center: Vector2, radius: f32, color: Color) -> void { };
+pub let DrawCircleGradient = #(@extern) fn (center: Vector2, radius: f32, inner: Color, outer: Color) -> void { };
+pub let DrawCircleSector = #(@extern) fn (center: Vector2, radius: f32, startAngle: f32, endAngle: f32, segments: c_int, color: Color) -> void { };
+pub let DrawCircleSectorLines = #(@extern) fn (center: Vector2, radius: f32, startAngle: f32, endAngle: f32, segments: c_int, color: Color) -> void { };
+pub let DrawCircleSectorLinesEx = #(@extern) fn (center: Vector2, radius: f32, startAngle: f32, endAngle: f32, segments: c_int, thick: f32, color: Color) -> void { };
+pub let DrawCircleLines = #(@extern) fn (centerX: c_int, centerY: c_int, radius: f32, color: Color) -> void { };
+pub let DrawCircleLinesV = #(@extern) fn (center: Vector2, radius: f32, color: Color) -> void { };
+pub let DrawCircleLinesEx = #(@extern) fn (center: Vector2, radius: f32, thick: f32, color: Color) -> void { };
+pub let DrawEllipse = #(@extern) fn (centerX: c_int, centerY: c_int, radiusH: f32, radiusV: f32, color: Color) -> void { };
+pub let DrawEllipseV = #(@extern) fn (center: Vector2, radiusH: f32, radiusV: f32, color: Color) -> void { };
+pub let DrawEllipseLines = #(@extern) fn (centerX: c_int, centerY: c_int, radiusH: f32, radiusV: f32, color: Color) -> void { };
+pub let DrawEllipseLinesV = #(@extern) fn (center: Vector2, radiusH: f32, radiusV: f32, color: Color) -> void { };
+pub let DrawEllipseLinesEx = #(@extern) fn (center: Vector2, radiusH: f32, radiusV: f32, thick: f32, color: Color) -> void { };
+pub let DrawRing = #(@extern) fn (center: Vector2, innerRadius: f32, outerRadius: f32, startAngle: f32, endAngle: f32, segments: c_int, color: Color) -> void { };
+pub let DrawRingLines = #(@extern) fn (center: Vector2, innerRadius: f32, outerRadius: f32, startAngle: f32, endAngle: f32, segments: c_int, color: Color) -> void { };
+pub let DrawRingLinesEx = #(@extern) fn (center: Vector2, innerRadius: f32, outerRadius: f32, startAngle: f32, endAngle: f32, segments: c_int, thick: f32, color: Color) -> void { };
 
 // Splines drawing functions
-pub let DrawSplineLinear = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, thick: float, color: Color) -> void { };
-pub let DrawSplineBasis = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, thick: float, color: Color) -> void { };
-pub let DrawSplineCatmullRom = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, thick: float, color: Color) -> void { };
-pub let DrawSplineBezierQuadratic = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, thick: float, color: Color) -> void { };
-pub let DrawSplineBezierCubic = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, thick: float, color: Color) -> void { };
-pub let DrawSplineSegmentLinear = #(@extern) fn (p1: Vector2, p2: Vector2, thick: float, color: Color) -> void { };
-pub let DrawSplineSegmentBasis = #(@extern) fn (p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2, thick: float, color: Color) -> void { };
-pub let DrawSplineSegmentCatmullRom = #(@extern) fn (p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2, thick: float, color: Color) -> void { };
-pub let DrawSplineSegmentBezierQuadratic = #(@extern) fn (p1: Vector2, c2: Vector2, p3: Vector2, thick: float, color: Color) -> void { };
-pub let DrawSplineSegmentBezierCubic = #(@extern) fn (p1: Vector2, c2: Vector2, c3: Vector2, p4: Vector2, thick: float, color: Color) -> void { };
+pub let DrawSplineLinear = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, thick: f32, color: Color) -> void { };
+pub let DrawSplineBasis = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, thick: f32, color: Color) -> void { };
+pub let DrawSplineCatmullRom = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, thick: f32, color: Color) -> void { };
+pub let DrawSplineBezierQuadratic = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, thick: f32, color: Color) -> void { };
+pub let DrawSplineBezierCubic = #(@extern) fn (points: [@c]Vector2, pointCount: c_int, thick: f32, color: Color) -> void { };
+pub let DrawSplineSegmentLinear = #(@extern) fn (p1: Vector2, p2: Vector2, thick: f32, color: Color) -> void { };
+pub let DrawSplineSegmentBasis = #(@extern) fn (p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2, thick: f32, color: Color) -> void { };
+pub let DrawSplineSegmentCatmullRom = #(@extern) fn (p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2, thick: f32, color: Color) -> void { };
+pub let DrawSplineSegmentBezierQuadratic = #(@extern) fn (p1: Vector2, c2: Vector2, p3: Vector2, thick: f32, color: Color) -> void { };
+pub let DrawSplineSegmentBezierCubic = #(@extern) fn (p1: Vector2, c2: Vector2, c3: Vector2, p4: Vector2, thick: f32, color: Color) -> void { };
 
 // Spline segment point evaluation functions
-pub let GetSplinePointLinear = #(@extern) fn (startPos: Vector2, endPos: Vector2, t: float) -> Vector2 { };
-pub let GetSplinePointBasis = #(@extern) fn (p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2, t: float) -> Vector2 { };
-pub let GetSplinePointCatmullRom = #(@extern) fn (p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2, t: float) -> Vector2 { };
-pub let GetSplinePointBezierQuadratic = #(@extern) fn (p1: Vector2, c2: Vector2, p3: Vector2, t: float) -> Vector2 { };
-pub let GetSplinePointBezierCubic = #(@extern) fn (p1: Vector2, c2: Vector2, c3: Vector2, p4: Vector2, t: float) -> Vector2 { };
+pub let GetSplinePointLinear = #(@extern) fn (startPos: Vector2, endPos: Vector2, t: f32) -> Vector2 { };
+pub let GetSplinePointBasis = #(@extern) fn (p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2, t: f32) -> Vector2 { };
+pub let GetSplinePointCatmullRom = #(@extern) fn (p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2, t: f32) -> Vector2 { };
+pub let GetSplinePointBezierQuadratic = #(@extern) fn (p1: Vector2, c2: Vector2, p3: Vector2, t: f32) -> Vector2 { };
+pub let GetSplinePointBezierCubic = #(@extern) fn (p1: Vector2, c2: Vector2, c3: Vector2, p4: Vector2, t: f32) -> Vector2 { };
 
 // Basic shapes collision detection functions
 pub let CheckCollisionRecs = #(@extern) fn (rec1: Rectangle, rec2: Rectangle) -> bool { };
-pub let CheckCollisionCircles = #(@extern) fn (center1: Vector2, radius1: float, center2: Vector2, radius2: float) -> bool { };
-pub let CheckCollisionCircleRec = #(@extern) fn (center: Vector2, radius: float, rec: Rectangle) -> bool { };
-pub let CheckCollisionCircleLine = #(@extern) fn (center: Vector2, radius: float, p1: Vector2, p2: Vector2) -> bool { };
+pub let CheckCollisionCircles = #(@extern) fn (center1: Vector2, radius1: f32, center2: Vector2, radius2: f32) -> bool { };
+pub let CheckCollisionCircleRec = #(@extern) fn (center: Vector2, radius: f32, rec: Rectangle) -> bool { };
+pub let CheckCollisionCircleLine = #(@extern) fn (center: Vector2, radius: f32, p1: Vector2, p2: Vector2) -> bool { };
 pub let CheckCollisionPointRec = #(@extern) fn (point: Vector2, rec: Rectangle) -> bool { };
-pub let CheckCollisionPointCircle = #(@extern) fn (point: Vector2, center: Vector2, radius: float) -> bool { };
+pub let CheckCollisionPointCircle = #(@extern) fn (point: Vector2, center: Vector2, radius: f32) -> bool { };
 pub let CheckCollisionPointTriangle = #(@extern) fn (point: Vector2, p1: Vector2, p2: Vector2, p3: Vector2) -> bool { };
 pub let CheckCollisionPointLine = #(@extern) fn (point: Vector2, p1: Vector2, p2: Vector2, threshold: c_int) -> bool { };
 pub let CheckCollisionPointPoly = #(@extern) fn (point: Vector2, points: [@c]Vector2, pointCount: c_int) -> bool { };
@@ -1067,11 +1067,11 @@ pub let ExportImageAsCode = #(@extern) fn (image: Image, fileName: [@c]c_char) -
 // Image generation functions
 pub let GenImageColor = #(@extern) fn (width: c_int, height: c_int, color: Color) -> Image { };
 pub let GenImageGradientLinear = #(@extern) fn (width: c_int, height: c_int, direction: c_int, start: Color, end: Color) -> Image { };
-pub let GenImageGradientRadial = #(@extern) fn (width: c_int, height: c_int, density: float, inner: Color, outer: Color) -> Image { };
-pub let GenImageGradientSquare = #(@extern) fn (width: c_int, height: c_int, density: float, inner: Color, outer: Color) -> Image { };
+pub let GenImageGradientRadial = #(@extern) fn (width: c_int, height: c_int, density: f32, inner: Color, outer: Color) -> Image { };
+pub let GenImageGradientSquare = #(@extern) fn (width: c_int, height: c_int, density: f32, inner: Color, outer: Color) -> Image { };
 pub let GenImageChecked = #(@extern) fn (width: c_int, height: c_int, checksX: c_int, checksY: c_int, col1: Color, col2: Color) -> Image { };
-pub let GenImageWhiteNoise = #(@extern) fn (width: c_int, height: c_int, factor: float) -> Image { };
-pub let GenImagePerlinNoise = #(@extern) fn (width: c_int, height: c_int, offsetX: c_int, offsetY: c_int, scale: float) -> Image { };
+pub let GenImageWhiteNoise = #(@extern) fn (width: c_int, height: c_int, factor: f32) -> Image { };
+pub let GenImagePerlinNoise = #(@extern) fn (width: c_int, height: c_int, offsetX: c_int, offsetY: c_int, scale: f32) -> Image { };
 pub let GenImageCellular = #(@extern) fn (width: c_int, height: c_int, tileSize: c_int) -> Image { };
 pub let GenImageText = #(@extern) fn (width: c_int, height: c_int, text: [@c]c_char) -> Image { };
 
@@ -1080,16 +1080,16 @@ pub let ImageCopy = #(@extern) fn (image: Image) -> Image { };
 pub let ImageFromImage = #(@extern) fn (image: Image, rec: Rectangle) -> Image { };
 pub let ImageFromChannel = #(@extern) fn (image: Image, selectedChannel: c_int) -> Image { };
 pub let ImageText = #(@extern) fn (text: [@c]c_char, fontSize: c_int, color: Color) -> Image { };
-pub let ImageTextEx = #(@extern) fn (font: Font, text: [@c]c_char, fontSize: float, spacing: float, tint: Color) -> Image { };
+pub let ImageTextEx = #(@extern) fn (font: Font, text: [@c]c_char, fontSize: f32, spacing: f32, tint: Color) -> Image { };
 pub let ImageFormat = #(@extern) fn (image: *mut Image, newFormat: c_int) -> void { };
 pub let ImageToPOT = #(@extern) fn (image: *mut Image, fill: Color) -> void { };
 pub let ImageCrop = #(@extern) fn (image: *mut Image, crop: Rectangle) -> void { };
-pub let ImageAlphaCrop = #(@extern) fn (image: *mut Image, threshold: float) -> void { };
-pub let ImageAlphaClear = #(@extern) fn (image: *mut Image, color: Color, threshold: float) -> void { };
+pub let ImageAlphaCrop = #(@extern) fn (image: *mut Image, threshold: f32) -> void { };
+pub let ImageAlphaClear = #(@extern) fn (image: *mut Image, color: Color, threshold: f32) -> void { };
 pub let ImageAlphaMask = #(@extern) fn (image: *mut Image, alphaMask: Image) -> void { };
 pub let ImageAlphaPremultiply = #(@extern) fn (image: *mut Image) -> void { };
 pub let ImageBlurGaussian = #(@extern) fn (image: *mut Image, blurSize: c_int) -> void { };
-pub let ImageKernelConvolution = #(@extern) fn (image: *mut Image, kernel: [@c]float, kernelSize: c_int) -> void { };
+pub let ImageKernelConvolution = #(@extern) fn (image: *mut Image, kernel: [@c]f32, kernelSize: c_int) -> void { };
 pub let ImageResize = #(@extern) fn (image: *mut Image, newWidth: c_int, newHeight: c_int) -> void { };
 pub let ImageResizeNN = #(@extern) fn (image: *mut Image, newWidth: c_int, newHeight: c_int) -> void { };
 pub let ImageResizeCanvas = #(@extern) fn (image: *mut Image, newWidth: c_int, newHeight: c_int, offsetX: c_int, offsetY: c_int, fill: Color) -> void { };
@@ -1110,7 +1110,7 @@ pub let LoadImageColors = #(@extern) fn (image: Image) -> [@c]mut Color { };
 pub let LoadImagePalette = #(@extern) fn (image: Image, maxPaletteSize: c_int, colorCount: *mut c_int) -> [@c]mut Color { };
 pub let UnloadImageColors = #(@extern) fn (colors: [@c]mut Color) -> void { };
 pub let UnloadImagePalette = #(@extern) fn (colors: [@c]mut Color) -> void { };
-pub let GetImageAlphaBorder = #(@extern) fn (image: Image, threshold: float) -> Rectangle { };
+pub let GetImageAlphaBorder = #(@extern) fn (image: Image, threshold: f32) -> Rectangle { };
 pub let GetImageColor = #(@extern) fn (image: Image, x: c_int, y: c_int) -> Color { };
 
 // Image drawing functions
@@ -1129,7 +1129,7 @@ pub let ImageDrawTriangleStrip = #(@extern) fn (dst: *mut Image, points: [@c]Vec
 pub let ImageDrawRectangle = #(@extern) fn (dst: *mut Image, posX: c_int, posY: c_int, width: c_int, height: c_int, color: Color) -> void { };
 pub let ImageDrawRectangleV = #(@extern) fn (dst: *mut Image, position: Vector2, size: Vector2, color: Color) -> void { };
 pub let ImageDrawRectangleRec = #(@extern) fn (dst: *mut Image, rec: Rectangle, color: Color) -> void { };
-pub let ImageDrawRectanglePro = #(@extern) fn (dst: *mut Image, rec: Rectangle, origin: Vector2, rotation: float, color: Color) -> void { };
+pub let ImageDrawRectanglePro = #(@extern) fn (dst: *mut Image, rec: Rectangle, origin: Vector2, rotation: f32, color: Color) -> void { };
 pub let ImageDrawRectangleLines = #(@extern) fn (dst: *mut Image, posX: c_int, posY: c_int, width: c_int, height: c_int, color: Color) -> void { };
 pub let ImageDrawRectangleLinesEx = #(@extern) fn (dst: *mut Image, rec: Rectangle, thick: c_int, color: Color) -> void { };
 pub let ImageDrawRectangleGradientEx = #(@extern) fn (dst: *mut Image, rec: Rectangle, col1: Color, col2: Color, col3: Color, col4: Color) -> void { };
@@ -1137,14 +1137,14 @@ pub let ImageDrawCircle = #(@extern) fn (dst: *mut Image, centerX: c_int, center
 pub let ImageDrawCircleV = #(@extern) fn (dst: *mut Image, center: Vector2, radius: c_int, color: Color) -> void { };
 pub let ImageDrawCircleLines = #(@extern) fn (dst: *mut Image, centerX: c_int, centerY: c_int, radius: c_int, color: Color) -> void { };
 pub let ImageDrawCircleLinesV = #(@extern) fn (dst: *mut Image, center: Vector2, radius: c_int, color: Color) -> void { };
-pub let ImageDrawCircleGradient = #(@extern) fn (dst: *mut Image, center: Vector2, radius: float, inner: Color, outer: Color) -> void { };
+pub let ImageDrawCircleGradient = #(@extern) fn (dst: *mut Image, center: Vector2, radius: f32, inner: Color, outer: Color) -> void { };
 pub let ImageDrawImage = #(@extern) fn (dst: *mut Image, source: Image, posX: c_int, posY: c_int, tint: Color) -> void { };
-pub let ImageDrawImageEx = #(@extern) fn (dst: *mut Image, source: Image, position: Vector2, rotation: float, scale: float, tint: Color) -> void { };
+pub let ImageDrawImageEx = #(@extern) fn (dst: *mut Image, source: Image, position: Vector2, rotation: f32, scale: f32, tint: Color) -> void { };
 pub let ImageDrawImageRec = #(@extern) fn (dst: *mut Image, source: Image, srcRec: Rectangle, position: Vector2, tint: Color) -> void { };
-pub let ImageDrawImagePro = #(@extern) fn (dst: *mut Image, source: Image, srcRec: Rectangle, dstRec: Rectangle, origin: Vector2, rotation: float, tint: Color) -> void { };
+pub let ImageDrawImagePro = #(@extern) fn (dst: *mut Image, source: Image, srcRec: Rectangle, dstRec: Rectangle, origin: Vector2, rotation: f32, tint: Color) -> void { };
 pub let ImageDrawText = #(@extern) fn (dst: *mut Image, text: [@c]c_char, posX: c_int, posY: c_int, fontSize: c_int, color: Color) -> void { };
-pub let ImageDrawTextEx = #(@extern) fn (dst: *mut Image, font: Font, text: [@c]c_char, position: Vector2, fontSize: float, spacing: float, tint: Color) -> void { };
-pub let ImageDrawTextPro = #(@extern) fn (dst: *mut Image, font: Font, text: [@c]c_char, position: Vector2, origin: Vector2, rotation: float, fontSize: float, spacing: float, tint: Color) -> void { };
+pub let ImageDrawTextEx = #(@extern) fn (dst: *mut Image, font: Font, text: [@c]c_char, position: Vector2, fontSize: f32, spacing: f32, tint: Color) -> void { };
+pub let ImageDrawTextPro = #(@extern) fn (dst: *mut Image, font: Font, text: [@c]c_char, position: Vector2, origin: Vector2, rotation: f32, fontSize: f32, spacing: f32, tint: Color) -> void { };
 
 // Texture loading functions
 pub let LoadTexture = #(@extern) fn (fileName: [@c]c_char) -> Texture2D { };
@@ -1167,25 +1167,25 @@ pub let SetTextureWrap = #(@extern) fn (texture: Texture2D, wrap: c_int) -> void
 // Texture drawing functions
 pub let DrawTexture = #(@extern) fn (texture: Texture2D, posX: c_int, posY: c_int, tint: Color) -> void { };
 pub let DrawTextureV = #(@extern) fn (texture: Texture2D, position: Vector2, tint: Color) -> void { };
-pub let DrawTextureEx = #(@extern) fn (texture: Texture2D, position: Vector2, rotation: float, scale: float, tint: Color) -> void { };
+pub let DrawTextureEx = #(@extern) fn (texture: Texture2D, position: Vector2, rotation: f32, scale: f32, tint: Color) -> void { };
 pub let DrawTextureRec = #(@extern) fn (texture: Texture2D, rec: Rectangle, position: Vector2, tint: Color) -> void { };
-pub let DrawTexturePro = #(@extern) fn (texture: Texture2D, srcrec: Rectangle, dstrec: Rectangle, origin: Vector2, rotation: float, tint: Color) -> void { };
-pub let DrawTextureNPatch = #(@extern) fn (texture: Texture2D, nPatchInfo: NPatchInfo, dstrec: Rectangle, origin: Vector2, rotation: float, tint: Color) -> void { };
+pub let DrawTexturePro = #(@extern) fn (texture: Texture2D, srcrec: Rectangle, dstrec: Rectangle, origin: Vector2, rotation: f32, tint: Color) -> void { };
+pub let DrawTextureNPatch = #(@extern) fn (texture: Texture2D, nPatchInfo: NPatchInfo, dstrec: Rectangle, origin: Vector2, rotation: f32, tint: Color) -> void { };
 
 // Color/pixel related functions
 pub let ColorIsEqual = #(@extern) fn (col1: Color, col2: Color) -> bool { };
-pub let Fade = #(@extern) fn (color: Color, alpha: float) -> Color { };
+pub let Fade = #(@extern) fn (color: Color, alpha: f32) -> Color { };
 pub let ColorToInt = #(@extern) fn (color: Color) -> c_int { };
 pub let ColorNormalize = #(@extern) fn (color: Color) -> Vector4 { };
 pub let ColorFromNormalized = #(@extern) fn (normalized: Vector4) -> Color { };
 pub let ColorToHSV = #(@extern) fn (color: Color) -> Vector3 { };
-pub let ColorFromHSV = #(@extern) fn (hue: float, saturation: float, value: float) -> Color { };
+pub let ColorFromHSV = #(@extern) fn (hue: f32, saturation: f32, value: f32) -> Color { };
 pub let ColorTint = #(@extern) fn (color: Color, tint: Color) -> Color { };
-pub let ColorBrightness = #(@extern) fn (color: Color, factor: float) -> Color { };
-pub let ColorContrast = #(@extern) fn (color: Color, contrast: float) -> Color { };
-pub let ColorAlpha = #(@extern) fn (color: Color, alpha: float) -> Color { };
+pub let ColorBrightness = #(@extern) fn (color: Color, factor: f32) -> Color { };
+pub let ColorContrast = #(@extern) fn (color: Color, contrast: f32) -> Color { };
+pub let ColorAlpha = #(@extern) fn (color: Color, alpha: f32) -> Color { };
 pub let ColorAlphaBlend = #(@extern) fn (dst: Color, source: Color, tint: Color) -> Color { };
-pub let ColorLerp = #(@extern) fn (color1: Color, color2: Color, factor: float) -> Color { };
+pub let ColorLerp = #(@extern) fn (color1: Color, color2: Color, factor: f32) -> Color { };
 pub let GetColor = #(@extern) fn (hexValue: c_uint) -> Color { };
 pub let GetPixelColor = #(@extern) fn (srcPtr: [@c]void, format: c_int) -> Color { };
 pub let SetPixelColor = #(@extern) fn (dstPtr: [@c]mut void, color: Color, format: c_int) -> void { };
@@ -1207,16 +1207,16 @@ pub let ExportFontAsCode = #(@extern) fn (font: Font, fileName: [@c]c_char) -> b
 // Text drawing functions
 pub let DrawFPS = #(@extern) fn (posX: c_int, posY: c_int) -> void { };
 pub let DrawText = #(@extern) fn (text: [@c]c_char, posX: c_int, posY: c_int, fontSize: c_int, color: Color) -> void { };
-pub let DrawTextEx = #(@extern) fn (font: Font, text: [@c]c_char, position: Vector2, fontSize: float, spacing: float, tint: Color) -> void { };
-pub let DrawTextPro = #(@extern) fn (font: Font, text: [@c]c_char, position: Vector2, origin: Vector2, rotation: float, fontSize: float, spacing: float, tint: Color) -> void { };
-pub let DrawTextCodepoint = #(@extern) fn (font: Font, codepoint: c_int, position: Vector2, fontSize: float, tint: Color) -> void { };
-pub let DrawTextCodepoints = #(@extern) fn (font: Font, codepoints: [@c]c_int, codepointCount: c_int, position: Vector2, fontSize: float, spacing: float, tint: Color) -> void { };
+pub let DrawTextEx = #(@extern) fn (font: Font, text: [@c]c_char, position: Vector2, fontSize: f32, spacing: f32, tint: Color) -> void { };
+pub let DrawTextPro = #(@extern) fn (font: Font, text: [@c]c_char, position: Vector2, origin: Vector2, rotation: f32, fontSize: f32, spacing: f32, tint: Color) -> void { };
+pub let DrawTextCodepoint = #(@extern) fn (font: Font, codepoint: c_int, position: Vector2, fontSize: f32, tint: Color) -> void { };
+pub let DrawTextCodepoints = #(@extern) fn (font: Font, codepoints: [@c]c_int, codepointCount: c_int, position: Vector2, fontSize: f32, spacing: f32, tint: Color) -> void { };
 
 // Text font info functions
 pub let SetTextLineSpacing = #(@extern) fn (spacing: c_int) -> void { };
 pub let MeasureText = #(@extern) fn (text: [@c]c_char, fontSize: c_int) -> c_int { };
-pub let MeasureTextEx = #(@extern) fn (font: Font, text: [@c]c_char, fontSize: float, spacing: float) -> Vector2 { };
-pub let MeasureTextCodepoints = #(@extern) fn (font: Font, codepoints: [@c]c_int, length: c_int, fontSize: float, spacing: float) -> Vector2 { };
+pub let MeasureTextEx = #(@extern) fn (font: Font, text: [@c]c_char, fontSize: f32, spacing: f32) -> Vector2 { };
+pub let MeasureTextCodepoints = #(@extern) fn (font: Font, codepoints: [@c]c_int, length: c_int, fontSize: f32, spacing: f32) -> Vector2 { };
 pub let GetGlyphIndex = #(@extern) fn (font: Font, codepoint: c_int) -> c_int { };
 pub let GetGlyphInfo = #(@extern) fn (font: Font, codepoint: c_int) -> GlyphInfo { };
 pub let GetGlyphAtlasRec = #(@extern) fn (font: Font, codepoint: c_int) -> Rectangle { };
@@ -1258,30 +1258,30 @@ pub let TextToPascal = #(@extern) fn (text: [@c]c_char) -> [@c]mut c_char { };
 pub let TextToSnake = #(@extern) fn (text: [@c]c_char) -> [@c]mut c_char { };
 pub let TextToCamel = #(@extern) fn (text: [@c]c_char) -> [@c]mut c_char { };
 pub let TextToInteger = #(@extern) fn (text: [@c]c_char) -> c_int { };
-pub let TextToFloat = #(@extern) fn (text: [@c]c_char) -> float { };
+pub let TextToFloat = #(@extern) fn (text: [@c]c_char) -> f32 { };
 
 // Basic geometric 3D shapes drawing functions
 pub let DrawLine3D = #(@extern) fn (startPos: Vector3, endPos: Vector3, color: Color) -> void { };
 pub let DrawPoint3D = #(@extern) fn (position: Vector3, color: Color) -> void { };
-pub let DrawCircle3D = #(@extern) fn (center: Vector3, radius: float, rotationAxis: Vector3, rotationAngle: float, color: Color) -> void { };
+pub let DrawCircle3D = #(@extern) fn (center: Vector3, radius: f32, rotationAxis: Vector3, rotationAngle: f32, color: Color) -> void { };
 pub let DrawTriangle3D = #(@extern) fn (v1: Vector3, v2: Vector3, v3: Vector3, color: Color) -> void { };
 pub let DrawTriangleStrip3D = #(@extern) fn (points: [@c]Vector3, pointCount: c_int, color: Color) -> void { };
-pub let DrawCube = #(@extern) fn (position: Vector3, width: float, height: float, length: float, color: Color) -> void { };
+pub let DrawCube = #(@extern) fn (position: Vector3, width: f32, height: f32, length: f32, color: Color) -> void { };
 pub let DrawCubeV = #(@extern) fn (position: Vector3, size: Vector3, color: Color) -> void { };
-pub let DrawCubeWires = #(@extern) fn (position: Vector3, width: float, height: float, length: float, color: Color) -> void { };
+pub let DrawCubeWires = #(@extern) fn (position: Vector3, width: f32, height: f32, length: f32, color: Color) -> void { };
 pub let DrawCubeWiresV = #(@extern) fn (position: Vector3, size: Vector3, color: Color) -> void { };
-pub let DrawSphere = #(@extern) fn (centerPos: Vector3, radius: float, color: Color) -> void { };
-pub let DrawSphereEx = #(@extern) fn (centerPos: Vector3, radius: float, rings: c_int, slices: c_int, color: Color) -> void { };
-pub let DrawSphereWires = #(@extern) fn (centerPos: Vector3, radius: float, rings: c_int, slices: c_int, color: Color) -> void { };
-pub let DrawCylinder = #(@extern) fn (position: Vector3, radiusTop: float, radiusBottom: float, height: float, sides: c_int, color: Color) -> void { };
-pub let DrawCylinderEx = #(@extern) fn (startPos: Vector3, endPos: Vector3, startRadius: float, endRadius: float, sides: c_int, color: Color) -> void { };
-pub let DrawCylinderWires = #(@extern) fn (position: Vector3, radiusTop: float, radiusBottom: float, height: float, sides: c_int, color: Color) -> void { };
-pub let DrawCylinderWiresEx = #(@extern) fn (startPos: Vector3, endPos: Vector3, startRadius: float, endRadius: float, sides: c_int, color: Color) -> void { };
-pub let DrawCapsule = #(@extern) fn (startPos: Vector3, endPos: Vector3, radius: float, rings: c_int, slices: c_int, color: Color) -> void { };
-pub let DrawCapsuleWires = #(@extern) fn (startPos: Vector3, endPos: Vector3, radius: float, rings: c_int, slices: c_int, color: Color) -> void { };
+pub let DrawSphere = #(@extern) fn (centerPos: Vector3, radius: f32, color: Color) -> void { };
+pub let DrawSphereEx = #(@extern) fn (centerPos: Vector3, radius: f32, rings: c_int, slices: c_int, color: Color) -> void { };
+pub let DrawSphereWires = #(@extern) fn (centerPos: Vector3, radius: f32, rings: c_int, slices: c_int, color: Color) -> void { };
+pub let DrawCylinder = #(@extern) fn (position: Vector3, radiusTop: f32, radiusBottom: f32, height: f32, sides: c_int, color: Color) -> void { };
+pub let DrawCylinderEx = #(@extern) fn (startPos: Vector3, endPos: Vector3, startRadius: f32, endRadius: f32, sides: c_int, color: Color) -> void { };
+pub let DrawCylinderWires = #(@extern) fn (position: Vector3, radiusTop: f32, radiusBottom: f32, height: f32, sides: c_int, color: Color) -> void { };
+pub let DrawCylinderWiresEx = #(@extern) fn (startPos: Vector3, endPos: Vector3, startRadius: f32, endRadius: f32, sides: c_int, color: Color) -> void { };
+pub let DrawCapsule = #(@extern) fn (startPos: Vector3, endPos: Vector3, radius: f32, rings: c_int, slices: c_int, color: Color) -> void { };
+pub let DrawCapsuleWires = #(@extern) fn (startPos: Vector3, endPos: Vector3, radius: f32, rings: c_int, slices: c_int, color: Color) -> void { };
 pub let DrawPlane = #(@extern) fn (centerPos: Vector3, size: Vector2, color: Color) -> void { };
 pub let DrawRay = #(@extern) fn (ray: Ray, color: Color) -> void { };
-pub let DrawGrid = #(@extern) fn (slices: c_int, spacing: float) -> void { };
+pub let DrawGrid = #(@extern) fn (slices: c_int, spacing: f32) -> void { };
 
 // Model management functions
 pub let LoadModel = #(@extern) fn (fileName: [@c]c_char) -> Model { };
@@ -1291,14 +1291,14 @@ pub let UnloadModel = #(@extern) fn (model: Model) -> void { };
 pub let GetModelBoundingBox = #(@extern) fn (model: Model) -> BoundingBox { };
 
 // Model drawing functions
-pub let DrawModel = #(@extern) fn (model: Model, position: Vector3, scale: float, tint: Color) -> void { };
-pub let DrawModelEx = #(@extern) fn (model: Model, position: Vector3, rotationAxis: Vector3, rotationAngle: float, scale: Vector3, tint: Color) -> void { };
-pub let DrawModelWires = #(@extern) fn (model: Model, position: Vector3, scale: float, tint: Color) -> void { };
-pub let DrawModelWiresEx = #(@extern) fn (model: Model, position: Vector3, rotationAxis: Vector3, rotationAngle: float, scale: Vector3, tint: Color) -> void { };
+pub let DrawModel = #(@extern) fn (model: Model, position: Vector3, scale: f32, tint: Color) -> void { };
+pub let DrawModelEx = #(@extern) fn (model: Model, position: Vector3, rotationAxis: Vector3, rotationAngle: f32, scale: Vector3, tint: Color) -> void { };
+pub let DrawModelWires = #(@extern) fn (model: Model, position: Vector3, scale: f32, tint: Color) -> void { };
+pub let DrawModelWiresEx = #(@extern) fn (model: Model, position: Vector3, rotationAxis: Vector3, rotationAngle: f32, scale: Vector3, tint: Color) -> void { };
 pub let DrawBoundingBox = #(@extern) fn (box: BoundingBox, color: Color) -> void { };
-pub let DrawBillboard = #(@extern) fn (camera: Camera, texture: Texture2D, position: Vector3, scale: float, tint: Color) -> void { };
+pub let DrawBillboard = #(@extern) fn (camera: Camera, texture: Texture2D, position: Vector3, scale: f32, tint: Color) -> void { };
 pub let DrawBillboardRec = #(@extern) fn (camera: Camera, texture: Texture2D, rec: Rectangle, position: Vector3, size: Vector2, tint: Color) -> void { };
-pub let DrawBillboardPro = #(@extern) fn (camera: Camera, texture: Texture2D, rec: Rectangle, position: Vector3, up: Vector3, size: Vector2, origin: Vector2, rotation: float, tint: Color) -> void { };
+pub let DrawBillboardPro = #(@extern) fn (camera: Camera, texture: Texture2D, rec: Rectangle, position: Vector3, up: Vector3, size: Vector2, origin: Vector2, rotation: f32, tint: Color) -> void { };
 
 // Mesh management functions
 pub let UploadMesh = #(@extern) fn (mesh: *mut Mesh, dynamic: bool) -> void { };
@@ -1312,15 +1312,15 @@ pub let ExportMesh = #(@extern) fn (mesh: Mesh, fileName: [@c]c_char) -> bool { 
 pub let ExportMeshAsCode = #(@extern) fn (mesh: Mesh, fileName: [@c]c_char) -> bool { };
 
 // Mesh generation functions
-pub let GenMeshPoly = #(@extern) fn (sides: c_int, radius: float) -> Mesh { };
-pub let GenMeshPlane = #(@extern) fn (width: float, length: float, resX: c_int, resZ: c_int) -> Mesh { };
-pub let GenMeshCube = #(@extern) fn (width: float, height: float, length: float) -> Mesh { };
-pub let GenMeshSphere = #(@extern) fn (radius: float, rings: c_int, slices: c_int) -> Mesh { };
-pub let GenMeshHemiSphere = #(@extern) fn (radius: float, rings: c_int, slices: c_int) -> Mesh { };
-pub let GenMeshCylinder = #(@extern) fn (radius: float, height: float, slices: c_int) -> Mesh { };
-pub let GenMeshCone = #(@extern) fn (radius: float, height: float, slices: c_int) -> Mesh { };
-pub let GenMeshTorus = #(@extern) fn (radius: float, size: float, radSeg: c_int, sides: c_int) -> Mesh { };
-pub let GenMeshKnot = #(@extern) fn (radius: float, size: float, radSeg: c_int, sides: c_int) -> Mesh { };
+pub let GenMeshPoly = #(@extern) fn (sides: c_int, radius: f32) -> Mesh { };
+pub let GenMeshPlane = #(@extern) fn (width: f32, length: f32, resX: c_int, resZ: c_int) -> Mesh { };
+pub let GenMeshCube = #(@extern) fn (width: f32, height: f32, length: f32) -> Mesh { };
+pub let GenMeshSphere = #(@extern) fn (radius: f32, rings: c_int, slices: c_int) -> Mesh { };
+pub let GenMeshHemiSphere = #(@extern) fn (radius: f32, rings: c_int, slices: c_int) -> Mesh { };
+pub let GenMeshCylinder = #(@extern) fn (radius: f32, height: f32, slices: c_int) -> Mesh { };
+pub let GenMeshCone = #(@extern) fn (radius: f32, height: f32, slices: c_int) -> Mesh { };
+pub let GenMeshTorus = #(@extern) fn (radius: f32, size: f32, radSeg: c_int, sides: c_int) -> Mesh { };
+pub let GenMeshKnot = #(@extern) fn (radius: f32, size: f32, radSeg: c_int, sides: c_int) -> Mesh { };
 pub let GenMeshHeightmap = #(@extern) fn (heightmap: Image, size: Vector3) -> Mesh { };
 pub let GenMeshCubicmap = #(@extern) fn (cubicmap: Image, cubeSize: Vector3) -> Mesh { };
 
@@ -1334,16 +1334,16 @@ pub let SetModelMeshMaterial = #(@extern) fn (model: *mut Model, meshId: c_int, 
 
 // Model animations loading/unloading functions
 pub let LoadModelAnimations = #(@extern) fn (fileName: [@c]c_char, animCount: *mut c_int) -> [@c]mut ModelAnimation { };
-pub let UpdateModelAnimation = #(@extern) fn (model: Model, anim: ModelAnimation, frame: float) -> void { };
-pub let UpdateModelAnimationEx = #(@extern) fn (model: Model, animA: ModelAnimation, frameA: float, animB: ModelAnimation, frameB: float, blend: float) -> void { };
+pub let UpdateModelAnimation = #(@extern) fn (model: Model, anim: ModelAnimation, frame: f32) -> void { };
+pub let UpdateModelAnimationEx = #(@extern) fn (model: Model, animA: ModelAnimation, frameA: f32, animB: ModelAnimation, frameB: f32, blend: f32) -> void { };
 pub let UnloadModelAnimations = #(@extern) fn (animations: [@c]mut ModelAnimation, animCount: c_int) -> void { };
 pub let IsModelAnimationValid = #(@extern) fn (model: Model, anim: ModelAnimation) -> bool { };
 
 // Collision detection functions
-pub let CheckCollisionSpheres = #(@extern) fn (center1: Vector3, radius1: float, center2: Vector3, radius2: float) -> bool { };
+pub let CheckCollisionSpheres = #(@extern) fn (center1: Vector3, radius1: f32, center2: Vector3, radius2: f32) -> bool { };
 pub let CheckCollisionBoxes = #(@extern) fn (box1: BoundingBox, box2: BoundingBox) -> bool { };
-pub let CheckCollisionBoxSphere = #(@extern) fn (box: BoundingBox, center: Vector3, radius: float) -> bool { };
-pub let GetRayCollisionSphere = #(@extern) fn (ray: Ray, center: Vector3, radius: float) -> RayCollision { };
+pub let CheckCollisionBoxSphere = #(@extern) fn (box: BoundingBox, center: Vector3, radius: f32) -> bool { };
+pub let GetRayCollisionSphere = #(@extern) fn (ray: Ray, center: Vector3, radius: f32) -> RayCollision { };
 pub let GetRayCollisionBox = #(@extern) fn (ray: Ray, box: BoundingBox) -> RayCollision { };
 pub let GetRayCollisionMesh = #(@extern) fn (ray: Ray, mesh: Mesh, transform: Matrix) -> RayCollision { };
 pub let GetRayCollisionTriangle = #(@extern) fn (ray: Ray, p1: Vector3, p2: Vector3, p3: Vector3) -> RayCollision { };
@@ -1353,8 +1353,8 @@ pub let GetRayCollisionQuad = #(@extern) fn (ray: Ray, p1: Vector3, p2: Vector3,
 pub let InitAudioDevice = #(@extern) fn () -> void { };
 pub let CloseAudioDevice = #(@extern) fn () -> void { };
 pub let IsAudioDeviceReady = #(@extern) fn () -> bool { };
-pub let SetMasterVolume = #(@extern) fn (volume: float) -> void { };
-pub let GetMasterVolume = #(@extern) fn () -> float { };
+pub let SetMasterVolume = #(@extern) fn (volume: f32) -> void { };
+pub let GetMasterVolume = #(@extern) fn () -> f32 { };
 
 // Wave/Sound loading/unloading functions
 pub let LoadWave = #(@extern) fn (fileName: [@c]c_char) -> Wave { };
@@ -1377,14 +1377,14 @@ pub let StopSound = #(@extern) fn (sound: Sound) -> void { };
 pub let PauseSound = #(@extern) fn (sound: Sound) -> void { };
 pub let ResumeSound = #(@extern) fn (sound: Sound) -> void { };
 pub let IsSoundPlaying = #(@extern) fn (sound: Sound) -> bool { };
-pub let SetSoundVolume = #(@extern) fn (sound: Sound, volume: float) -> void { };
-pub let SetSoundPitch = #(@extern) fn (sound: Sound, pitch: float) -> void { };
-pub let SetSoundPan = #(@extern) fn (sound: Sound, pan: float) -> void { };
+pub let SetSoundVolume = #(@extern) fn (sound: Sound, volume: f32) -> void { };
+pub let SetSoundPitch = #(@extern) fn (sound: Sound, pitch: f32) -> void { };
+pub let SetSoundPan = #(@extern) fn (sound: Sound, pan: f32) -> void { };
 pub let WaveCopy = #(@extern) fn (wave: Wave) -> Wave { };
 pub let WaveCrop = #(@extern) fn (wave: *mut Wave, initFrame: c_int, finalFrame: c_int) -> void { };
 pub let WaveFormat = #(@extern) fn (wave: *mut Wave, sampleRate: c_int, sampleSize: c_int, channels: c_int) -> void { };
-pub let LoadWaveSamples = #(@extern) fn (wave: Wave) -> [@c]mut float { };
-pub let UnloadWaveSamples = #(@extern) fn (samples: [@c]mut float) -> void { };
+pub let LoadWaveSamples = #(@extern) fn (wave: Wave) -> [@c]mut f32 { };
+pub let UnloadWaveSamples = #(@extern) fn (samples: [@c]mut f32) -> void { };
 
 // Music management functions
 pub let LoadMusicStream = #(@extern) fn (fileName: [@c]c_char) -> Music { };
@@ -1397,12 +1397,12 @@ pub let UpdateMusicStream = #(@extern) fn (music: Music) -> void { };
 pub let StopMusicStream = #(@extern) fn (music: Music) -> void { };
 pub let PauseMusicStream = #(@extern) fn (music: Music) -> void { };
 pub let ResumeMusicStream = #(@extern) fn (music: Music) -> void { };
-pub let SeekMusicStream = #(@extern) fn (music: Music, position: float) -> void { };
-pub let SetMusicVolume = #(@extern) fn (music: Music, volume: float) -> void { };
-pub let SetMusicPitch = #(@extern) fn (music: Music, pitch: float) -> void { };
-pub let SetMusicPan = #(@extern) fn (music: Music, pan: float) -> void { };
-pub let GetMusicTimeLength = #(@extern) fn (music: Music) -> float { };
-pub let GetMusicTimePlayed = #(@extern) fn (music: Music) -> float { };
+pub let SeekMusicStream = #(@extern) fn (music: Music, position: f32) -> void { };
+pub let SetMusicVolume = #(@extern) fn (music: Music, volume: f32) -> void { };
+pub let SetMusicPitch = #(@extern) fn (music: Music, pitch: f32) -> void { };
+pub let SetMusicPan = #(@extern) fn (music: Music, pan: f32) -> void { };
+pub let GetMusicTimeLength = #(@extern) fn (music: Music) -> f32 { };
+pub let GetMusicTimePlayed = #(@extern) fn (music: Music) -> f32 { };
 
 // AudioStream management functions
 pub let LoadAudioStream = #(@extern) fn (sampleRate: c_uint, sampleSize: c_uint, channels: c_uint) -> AudioStream { };
@@ -1415,9 +1415,9 @@ pub let PauseAudioStream = #(@extern) fn (stream: AudioStream) -> void { };
 pub let ResumeAudioStream = #(@extern) fn (stream: AudioStream) -> void { };
 pub let IsAudioStreamPlaying = #(@extern) fn (stream: AudioStream) -> bool { };
 pub let StopAudioStream = #(@extern) fn (stream: AudioStream) -> void { };
-pub let SetAudioStreamVolume = #(@extern) fn (stream: AudioStream, volume: float) -> void { };
-pub let SetAudioStreamPitch = #(@extern) fn (stream: AudioStream, pitch: float) -> void { };
-pub let SetAudioStreamPan = #(@extern) fn (stream: AudioStream, pan: float) -> void { };
+pub let SetAudioStreamVolume = #(@extern) fn (stream: AudioStream, volume: f32) -> void { };
+pub let SetAudioStreamPitch = #(@extern) fn (stream: AudioStream, pitch: f32) -> void { };
+pub let SetAudioStreamPan = #(@extern) fn (stream: AudioStream, pan: f32) -> void { };
 pub let SetAudioStreamBufferSizeDefault = #(@extern) fn (size: c_int) -> void { };
 pub let SetAudioStreamCallback = #(@extern) fn (stream: AudioStream, callback: AudioCallback) -> void { };
 pub let AttachAudioStreamProcessor = #(@extern) fn (stream: AudioStream, processor: AudioCallback) -> void { };

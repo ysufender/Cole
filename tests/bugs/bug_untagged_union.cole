@@ -5,13 +5,13 @@ import std::c as C;
 let pi = fn (n: c_long) -> void {
     Console::log(String::intToStr(n, C::Allocator));
 };
-let pf = fn (f: float) -> void {
+let pf = fn (f: f32) -> void {
     Console::log(String::floatToStr(f, C::Allocator));
 };
 
 let Bits = union {
     i: i32,
-    f: float,
+    f: f32,
 };
 
 let main = fn (args: [][]u8) -> i32 {

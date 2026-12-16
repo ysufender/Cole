@@ -6,7 +6,6 @@ pub let Integer = struct {
             @CUInt -> true,
             @CChar -> true,
             @CUChar -> true,
-            @CDouble -> true,
             @CLong -> true,
             @CULong -> true,
             @CShort -> true,
@@ -30,7 +29,6 @@ pub let Floating = struct {
     pub let Check = fn (T: type) -> bool {
         return switch typeInfo(T) {
             @Float -> true,
-            @CDouble -> true,
             @ComptimeFloat -> true,
             else -> false,
         };
@@ -66,7 +64,6 @@ pub let Signed = struct {
             @Float -> true,
             @CInt -> true,
             @CChar -> true,
-            @CDouble -> true,
             @CLong -> true,
             @CShort -> true,
             @CSize -> true,

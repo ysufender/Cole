@@ -10,7 +10,7 @@ const TypeID = @import("../../../typechecker/type.zig").TypeID;
 const TypeInfo = @import("../../../typechecker/type.zig").TypeInfo;
 const Typechecker = @import("../../../typechecker/typechecker.zig");
 
-const JIR = @import("../../backend.zig").C.JIR;
+const JIR = @import("../../c/jir.zig");
 const JAIR = @import("../jair.zig");
 
 pub const TypeTable = std.MultiArrayList(JAIR.Type);
@@ -748,7 +748,6 @@ fn typeName(self: *Builder, id: TypeID) Error!defines.StringPtr {
         .Bool => |mut| if (mut) "mut_bool" else "bool",
         .CChar => |mut| if (mut) "mut_c_char" else "c_char",
         .CUChar => |mut| if (mut) "mut_c_uchar" else "c_uchar",
-        .CDouble => |mut| if (mut) "mut_c_double" else "c_double",
         .CInt => |mut| if (mut) "mut_c_int" else "c_int",
         .CLong => |mut| if (mut) "mut_c_long" else "c_long",
         .CShort => |mut| if (mut) "mut_c_short" else "c_short",
@@ -756,7 +755,11 @@ fn typeName(self: *Builder, id: TypeID) Error!defines.StringPtr {
         .CUInt => |mut| if (mut) "mut_c_uint" else "c_uint",
         .CULong => |mut| if (mut) "mut_c_ulong" else "c_ulong",
         .CUShort => |mut| if (mut) "mut_c_ushort" else "c_ushort",
-        .Float => |mut| if (mut) "mut_float" else "float",
+        .Float => |int| switch (int.size) {
+            64 => if (int.mutable) "mut_f64" else "f64",
+            32 => if (int.mutable) "mut_f32" else "f32",
+            else => return common.debug.ShouldBeImpossible(undefined, @src()),
+        },
         .Integer => |int| switch (int.size) {
             64 => if (int.signed and int.mutable) "mut_isize" else if (int.signed) "isize" else if (int.mutable) "mut_usize" else "usize",
             32 => if (int.signed and int.mutable) "mut_i32" else if (int.signed) "i32" else if (int.mutable) "mut_u32" else "u32",
@@ -813,8 +816,8 @@ fn typeName(self: *Builder, id: TypeID) Error!defines.StringPtr {
 fn constantType(self: *Builder, constant: JAIR.Constant.Ptr) TypeID {
     return switch (self.constants.get(constant)) {
         .Byte => |v| if (v.@"1") self.typeMap.get(comptime Comptime.Folder.Builtin.Type("i8")).? else self.typeMap.get(comptime Comptime.Folder.Builtin.Type("u8")).?,
-        .Double => self.typeMap.get(comptime Comptime.Folder.Builtin.Type("c_double")).?,
-        .Single => self.typeMap.get(comptime Comptime.Folder.Builtin.Type("float")).?,
+        .Double => self.typeMap.get(comptime Comptime.Folder.Builtin.Type("f64")).?,
+        .Single => self.typeMap.get(comptime Comptime.Folder.Builtin.Type("f32")).?,
         .Function => self.typeMap.get(comptime Comptime.Folder.Builtin.Type("usize")).?,
         .Word => |v| if (v.@"1") self.typeMap.get(comptime Comptime.Folder.Builtin.Type("i32")).? else self.typeMap.get(comptime Comptime.Folder.Builtin.Type("u32")).?,
         .Half => |v| if (v.@"1") self.typeMap.get(comptime Comptime.Folder.Builtin.Type("c_short")).? else self.typeMap.get(comptime Comptime.Folder.Builtin.Type("c_ushort")).?,
@@ -1057,8 +1060,12 @@ fn convertType(self: *Builder, id: TypeID) Error!TypeID {
         .Void, .Noreturn => .{ .Void = {} },
         .Bool, .CUChar => .{ .Byte = false },
         .CChar => .{ .Byte = true },
-        .CDouble, .ComptimeFloat => .{ .Double = {} },
-        .Float => .{ .Single = {} },
+        .ComptimeFloat => .{ .Double = {} },
+        .Float => |flt| switch (flt.size) {
+            32 => .{ .Single = {} },
+            64 => .{ .Double = {} },
+            else => return common.debug.ShouldBeImpossible(undefined, @src()),
+        },
         .CInt => .{ .Word = true },
         .Enum, .CUInt => .{ .Word = false },
         .Function, .CULong => .{ .Long = false },

@@ -938,7 +938,7 @@ fn resolveSignature(
     signaturePtr: defines.SignaturePtr,
     comptime signatureType: Declaration.Kind,
     comptime bodyType: Scope.Kind,
-    idx: usize,
+    _: usize,
 ) Error!bool {
     const allocator = self.arena.allocator();
     const ast = self.context.getAST(self.dataIndex());
@@ -983,6 +983,10 @@ fn resolveSignature(
                     try self.resolveExpression(field.type);
                 }
 
+                if (field.default != 0) {
+                    try self.resolveExpression(field.default);
+                }
+
                 const decl = try self.decls.addOne(allocator);
                 self.decls.set(decl, .{
                     .name = self.dataIndex(),
@@ -990,7 +994,7 @@ fn resolveSignature(
                     .scope = self.currentScope,
                     .public = field.public,
                     .token = field.name,
-                    .node = @intCast(idx),
+                    .node = field.default,
                     .type = field.type,
                     .topLevel = false,
                 });
@@ -1289,9 +1293,9 @@ pub inline fn toKey(key: ResolutionKey, unique: u64) u128 {
 
 pub const builtins = [_][]const u8 {
     "u32", "i32", "u8", "i8", "bool",
-    "c_int", "c_uint", "c_char", "c_uchar", "c_double", "c_long", "c_ulong", "c_short", "c_ushort", "c_size",
-    "usize", "isize", 
-    "float", "void", "comptime_int", "comptime_float",
+    "c_int", "c_uint", "c_char", "c_uchar", "f64", "c_long", "c_ulong", "c_short", "c_ushort", "c_size",
+    "usize", "isize",
+    "f32", "void", "comptime_int", "comptime_float",
     "type", "noreturn", "enum_literal", "any",
 
     "undefined", "compileError",

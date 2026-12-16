@@ -1,6 +1,7 @@
 const std = @import("std");
 const defines = @import("../core/defines.zig");
 
+const Comptime = @import("comptime.zig");
 const Typechecker = @import("typechecker.zig");
 const TypeTable = Typechecker.TypeTable;
 
@@ -15,15 +16,14 @@ pub const TypeInfo = union(enum) {
     Function: Function,
     Pointer: Pointer,
     Integer: Integer,
+    Float: Float,
 
     Bool: bool, // mutability bool
-    Float: bool, // mutability bool
     Void: bool, // mutability bool
     CInt: bool,
     CUInt: bool,
     CChar: bool,
     CUChar: bool,
-    CDouble: bool,
     CLong: bool,
     CULong: bool,
     CShort: bool,
@@ -77,7 +77,7 @@ pub const TypeInfo = union(enum) {
         return switch (self) {
             .Any => |value| value,
             .Bool => |value| value,
-            .Float => |value| value,
+            .Float => |flt| flt.mutable,
             .Struct => |str| str.mutable,
             .Union => |uni| uni.mutable,
             .Enum => |enm| enm.mutable,
@@ -89,7 +89,6 @@ pub const TypeInfo = union(enum) {
             .CUInt => |value| value,
             .CChar => |value| value,
             .CUChar => |value| value,
-            .CDouble => |value| value,
             .CLong => |value| value,
             .CULong => |value| value,
             .CShort => |value| value,
@@ -185,14 +184,16 @@ fn hashTypeInfo(
 
     switch (info) {
         .Bool => |value| hashValue(hasher, value),
-        .Float => |value| hashValue(hasher, value),
+        .Float => |flt| {
+            hashValue(hasher, flt.mutable);
+            hashValue(hasher, flt.size);
+        },
         .Void => |value| hashValue(hasher, value),
 
         .CInt => |value| hashValue(hasher, value),
         .CUInt => |value| hashValue(hasher, value),
         .CChar => |value| hashValue(hasher, value),
         .CUChar => |value| hashValue(hasher, value),
-        .CDouble => |value| hashValue(hasher, value),
         .CLong => |value| hashValue(hasher, value),
         .CULong => |value| hashValue(hasher, value),
         .CShort => |value| hashValue(hasher, value),
@@ -338,14 +339,13 @@ fn eqlTypeInfo(
 
     switch (a) {
         .Bool => |value| return value == b.Bool,
-        .Float => |value| return value == b.Float,
+        .Float => |flt| return flt.mutable == b.Float.mutable and flt.size == b.Float.size,
         .Void => |value| return value == b.Void,
 
         .CInt => |value| return value == b.CInt,
         .CUInt => |value| return value == b.CUInt,
         .CChar => |value| return value == b.CChar,
         .CUChar => |value| return value == b.CUChar,
-        .CDouble => |value| return value == b.CDouble,
         .CLong => |value| return value == b.CLong,
         .CULong => |value| return value == b.CULong,
         .CShort => |value| return value == b.CShort,
@@ -465,7 +465,8 @@ pub const FieldInfo = struct {
     name: defines.StringPtr,
     valueType: TypeID,
     isComptime: bool,
-
+    default: ?Comptime.Value.Ptr,
+    
     // @CompilerOnly
     pub fn eql(this: *const FieldInfo, that: FieldInfo, typechecker: *const Typechecker) bool {
         return
@@ -546,6 +547,44 @@ pub const Function = struct {
     variadic: bool,
     argTypes: []const TypeID,
     returnType: TypeID,
+};
+
+pub const Float = struct {
+    mutable: bool,
+    size: u8,
+
+    // @CompilerOnly
+    pub const Range = struct {
+        min: f64,
+        max: f64,
+    };
+
+    // @CompilerOnly
+    pub fn range(self: Integer) Range {
+        const max =
+            if (self.size == 0) 0
+            else (@as(i128, 1) << @intCast(self.size - @intFromBool(self.signed))) - 1;
+
+        const min =
+            if (!self.signed) 0
+            else if (self.size == 0) 0
+            else -(@as(i128, 1) << @intCast(self.size - 1));
+
+        return .{
+            .min = min,
+            .max = max,
+        };
+    }
+
+    // @CompilerOnly
+    pub fn canContain(self: Integer, other: Integer) bool {
+        const selfRange = self.range();
+        const otherRange = other.range();
+
+        return
+            selfRange.min <= otherRange.min
+            and selfRange.max >= otherRange.max;
+    }
 };
 
 pub const Integer = struct {

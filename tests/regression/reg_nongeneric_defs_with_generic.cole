@@ -5,7 +5,7 @@ import std::c as C;
 let pi = fn (n: c_long) -> void {
     Console::log(String::intToStr(n, C::Allocator));
 };
-let pf = fn (f: float) -> void {
+let pf = fn (f: f32) -> void {
     Console::log(String::floatToStr(f, C::Allocator));
 };
 
@@ -44,7 +44,7 @@ let Box = fn (T: type) -> type {
     };
 };
 
-let FloatBox = Box(float);
+let FloatBox = Box(f32);
 
 let main = fn (args: [][]u8) -> i32 {
     Console::log(Kind::shout(Kind(@C)));

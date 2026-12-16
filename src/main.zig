@@ -80,10 +80,6 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
     context.log.context = &context;
     errdefer context.deinit();
 
-    if (context.settings.buildInfo.backend == .C) {
-        common.log.warn(context.log, "C backend is deprecated. It will be removed on the next minor version.", .{});
-    }
-
     var cOut = try createBuildDir(&context);
 
     var lexer = try Lexer.init(
@@ -160,10 +156,6 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
     }
 
     const output = output: switch (context.settings.buildInfo.backend) {
-        .C => {
-            try loweredIR.codegen(&context, &cOut);
-            break :output try backend.C.compile(cOut, allocator, &context);
-        },
         .QBE => {
             var jairBuilder = try backend.QBE.JAIR.Builder.fromJIR(loweredIR.base(), allocator, &typechecker);
             var jair = try jairBuilder.build();
