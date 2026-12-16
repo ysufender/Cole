@@ -3308,9 +3308,7 @@ fn constructUnion(
 ) Error!Comptime.Value.Ptr {
     const tag = self.getValue(try self.eval(ast.extra[range.at(0)], uni.tag)).Enum.Value;
     const fieldType = uni.fields[tag + 1].valueType;
-    const value =
-        if (range.at(1) == 0) uni.fields[tag + 1].default.?
-        else try self.constructFromList(fieldType, range.subRange(1));
+    const value = try self.constructFromList(fieldType, range.subRange(1));
 
     return self.appendValue(.{
         .Union = .{

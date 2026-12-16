@@ -1260,7 +1260,7 @@ fn unionDefinition(self: *Parser) ExpressionResult {
                 try definitions.append(try self.variable(false));
             },
             .Identifier => {
-                try variablesTmp.push(try self.variableSignature(true, true, true));
+                try variablesTmp.push(try self.variableSignature(true, true, false));
                 if (!self.match(&.{.Comma})) break;
             },
             else => {
