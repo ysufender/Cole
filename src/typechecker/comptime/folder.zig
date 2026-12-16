@@ -2788,6 +2788,45 @@ pub fn evalTypeInfo(self: *Folder, extraPtr: defines.OpaquePtr) Error!Comptime.V
 fn buildFieldInfoValue(self: *Folder, field: types.FieldInfo) Error!Comptime.Value {
     const fieldInfoType = self.typechecker.findType("builtin::FieldInfo")
         orelse return common.debug.ShouldBeImpossible(undefined, @src());
+
+    const defaultType = self.typechecker.typeTable.get(fieldInfoType).Struct.fields[4].valueType;
+    const defaultUnion = self.typechecker.typeTable.get(defaultType).Union;
+    const defaultTag = self.typechecker.typeTable.get(defaultUnion.tag).Enum;
+
+    const someTag = for (defaultTag.fields) |tag| {
+        if (std.mem.eql(u8, tag.name, "Some")) break tag.value;
+    } else return common.debug.ShouldBeImpossible(undefined, @src());
+
+    const noneTag = for (defaultTag.fields) |tag| {
+        if (std.mem.eql(u8, tag.name, "None")) break tag.value;
+    } else return common.debug.ShouldBeImpossible(undefined, @src());
+
+    // Keep the payload pointer outside the contiguous FieldInfo field range.
+    const defaultPayload = if (field.default) |value| payload: {
+        const payloadIndex = @as(usize, someTag) + @intFromBool(defaultUnion.isTagged);
+        const payloadType = defaultUnion.fields[payloadIndex].valueType;
+        break :payload try self.appendValue(.{
+            .Pointer = .{
+                .Type = payloadType,
+                .To = value,
+            },
+        });
+    } else null;
+
+    const defaultValue: Comptime.Value = if (defaultPayload) |payload| .{
+        .Union = .{
+            .Type = defaultType,
+            .Tag = someTag,
+            .Value = payload,
+        },
+    } else .{
+        .Union = .{
+            .Type = defaultType,
+            .Tag = noneTag,
+            .Value = @intFromEnum(Comptime.Value.Implicit.Void),
+        },
+    };
+
     return Comptime.Value{
         .Struct = .{
             .Type = fieldInfoType,
@@ -2802,7 +2841,8 @@ fn buildFieldInfoValue(self: *Folder, field: types.FieldInfo) Error!Comptime.Val
                 });
                 _ = try self.appendValue(.{ .Type = field.valueType });
                 _ = try self.appendValue(.{ .Bool = field.isComptime });
-                break :range .{ .start = start, .end = start + 4 };
+                _ = try self.appendValue(defaultValue);
+                break :range .{ .start = start, .end = start + 5 };
             },
         },
     };
@@ -3113,11 +3153,43 @@ fn newTypeFieldInfos(self: *Folder, value: Comptime.Value) Error![]const types.F
             ),
             .valueType = valueType,
             .isComptime = self.typechecker.typeTable.get(valueType).isComptime(&self.typechecker.typeTable.slice()),
-            .default = null // @TODO
+            .default = try self.newTypeFieldDefault(try self.newTypeField(item, 4)),
         };
     }
 
     return out;
+}
+
+fn newTypeFieldDefault(self: *Folder, value: Comptime.Value) Error!?Comptime.Value.Ptr {
+    const default = switch (value) {
+        .Union => |unionValue| unionValue,
+        .Undefined => {
+            self.report("Use of an undefined field default in 'TypeInfo' passed to 'newType'.", .{});
+            return Error.UseOfUndefinedValue;
+        },
+        else => return common.debug.ShouldBeImpossible(undefined, @src()),
+    };
+
+    const defaultType = self.typechecker.typeTable.get(default.Type).Union;
+    const tagType = self.typechecker.typeTable.get(defaultType.tag).Enum;
+
+    const tagName = for (tagType.fields) |tag| {
+        if (tag.value == default.Tag) break tag.name;
+    } else return common.debug.ShouldBeImpossible(undefined, @src());
+
+    if (std.mem.eql(u8, tagName, "None")) return null;
+    if (!std.mem.eql(u8, tagName, "Some")) {
+        return common.debug.ShouldBeImpossible(undefined, @src());
+    }
+
+    return switch (self.getValue(default.Value)) {
+        .Pointer => |pointer| pointer.To,
+        .Undefined => {
+            self.report("Use of an undefined field-default pointer in 'TypeInfo' passed to 'newType'.", .{});
+            return Error.UseOfUndefinedValue;
+        },
+        else => return common.debug.ShouldBeImpossible(undefined, @src()),
+    };
 }
 
 fn newTypeEnumFields(self: *Folder, value: Comptime.Value) Error![]const types.EnumField {
@@ -3789,9 +3861,13 @@ pub fn constructUndefined(self: *Folder, valueType: TypeID) Error!Comptime.Value
             _ = self.memory.addManyAsSlice(self.arena.allocator(), str.fields.len)
                 catch return Error.AllocatorFailure;
 
-            for (start..start + str.fields.len) |ptr| {
-                const v = self.getValue(try self.constructUndefined(str.fields[ptr - start].valueType));
-                self.memory.items[ptr] = v;
+            for (str.fields, 0..) |field, index| {
+                const value = if (field.default) |default|
+                    self.getValue(default)
+                else
+                    self.getValue(try self.constructUndefined(field.valueType));
+
+                self.memory.items[start + index] = value;
             }
 
             break :res self.appendValue(.{

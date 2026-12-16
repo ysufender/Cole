@@ -344,13 +344,11 @@ let formatStruct = fn (T: type) -> Formatter(T) {
         else fn (str: T, out: OStream) -> void {
             _ = Stream::Output::writebuffer(out, "{ ");
             for #(@inline) 0..info.fields.len, |i| {
-                let fld = info.fields[i];
-
                 _ = Stream::Output::write(out, '.');
-                _ = Stream::Output::writebuffer(out, fld.name);
+                _ = Stream::Output::writebuffer(out, info.fields[i].name);
                 _ = Stream::Output::writebuffer(out, " = ");
 
-                formatWith(fld.valueType, quote)(field(str, fld.name), out);
+                formatWith(info.fields[i].valueType, quote)(field(str, info.fields[i].name), out);
 
                 if i < info.fields.len - 1 {
                     _ = Stream::Output::writebuffer(out, ", ");
@@ -373,15 +371,13 @@ let formatUnion = fn (T: type) -> Formatter(T) {
     return fn (uni: T, out: OStream) -> void {
         _ = Stream::Output::writebuffer(out, "{ ");
         for #(@inline) 1..info.fields.len, |i| {
-            let fld = info.fields[i];
-
             if i - 1 == cast(uni.tag) {
                 _ = Stream::Output::write(out, '.');
-                _ = Stream::Output::writebuffer(out, fld.name);
+                _ = Stream::Output::writebuffer(out, info.fields[i].name);
                 _ = Stream::Output::writebuffer(out, " = ");
 
-                if sizeOf(fld.valueType) != 0 {
-                    formatWith(fld.valueType, quote)(field(uni, fld.name), out);
+                if sizeOf(info.fields[i].valueType) != 0 {
+                    formatWith(info.fields[i].valueType, quote)(field(uni, info.fields[i].name), out);
                 }
                 else {
                     _ = Stream::Output::writebuffer(out, "()");
