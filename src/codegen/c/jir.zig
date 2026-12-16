@@ -130,6 +130,7 @@ pub const Function = struct {
     name: defines.StringPtr,
     signature: TypeID,
     args: []const defines.StringPtr,
+    defaults: []const ?Comptime.Value.Ptr,
     body: JIR.Ptr,
     source: defines.FilePtr,
     scope: defines.ScopePtr,

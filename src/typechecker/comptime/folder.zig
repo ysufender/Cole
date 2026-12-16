@@ -241,6 +241,8 @@ fn evalFunction(self: *Folder, exprPtr: defines.ExpressionPtr, extraPtr: defines
         catch return Error.AllocatorFailure;
     const argNames = self.typechecker.arena.allocator().alloc(defines.StringPtr, paramsRange.len())
         catch return Error.AllocatorFailure;
+    const defaults = self.typechecker.arena.allocator().alloc(?Comptime.Value.Ptr, paramsRange.len())
+        catch return Error.AllocatorFailure;
 
     const returnTypeExpr = ast.extra[extraPtr + 2];
     const bodyPtr = ast.extra[extraPtr + 3];
@@ -270,6 +272,10 @@ fn evalFunction(self: *Folder, exprPtr: defines.ExpressionPtr, extraPtr: defines
         };
 
         argTypes[paramPtrPtr - paramsRange.start] = argType;
+
+        defaults[paramPtrPtr - paramsRange.start] =
+            if (param.default == 0) null
+            else try self.eval(param.default, argType);
 
         const name = tokens.get(param.name).lexeme(self.typechecker.context, self.typechecker.currentFile);
         argNames[paramPtrPtr - paramsRange.start] = try self.typechecker.builder.internString(name);
@@ -380,6 +386,7 @@ fn evalFunction(self: *Folder, exprPtr: defines.ExpressionPtr, extraPtr: defines
         .source = self.typechecker.currentFile,
         .scope = scope,
         .expr = exprPtr,
+        .defaults = defaults,
     };
 
     if (self.getFlag(.InComptimeCall)) try self.captureLocals(scope);
@@ -3535,7 +3542,9 @@ pub fn evalCall(self: *Folder, extraPtr: defines.OpaquePtr, maybeExpected: ?Type
     }
 
     for (argsRange.start..argsRange.end, offset..) |ptr, idx| {
-        args[idx] = try self.eval(ast.extra[@intCast(ptr)], signature.argTypes[idx]);
+        args[idx] =
+            if (ast.extra[@intCast(ptr)] == 0) function.defaults[idx].?
+            else try self.eval(ast.extra[@intCast(ptr)], signature.argTypes[idx]);
     }
 
     const prev = self.setFlag(.InComptimeCall, true);
@@ -3998,6 +4007,7 @@ fn castValue(self: *Folder, valuePtr: Comptime.Value.Ptr, to: TypeID, _: bool) E
                     .source = func.source,
                     .scope = func.scope,
                     .expr = func.expr,
+                    .defaults = func.defaults,
                 },
             },
             else => return common.debug.ShouldBeImpossible(undefined, @src()),

@@ -1656,6 +1656,7 @@ fn call(self: *Lowerer, stmt: bool, exprPtr: defines.ExpressionPtr, extraPtr: de
         args[0] = try self.memberReceiver(m.dot, selfType);
     }
 
+
     for (argsRange.start..argsRange.end, offset..) |ptr, i| {
         const argExpr = ast.extra[@intCast(ptr)];
 
@@ -1666,12 +1667,26 @@ fn call(self: *Lowerer, stmt: bool, exprPtr: defines.ExpressionPtr, extraPtr: de
             else => null,
         };
 
-        const argType = try self.typechecker.typecheckExpression(
-            argExpr,
-            expectedType,
-        );
+        const argType =
+            if (argExpr == 0)
+                expectedType orelse return Error.MissingDefaultValue
+            else
+                try self.typechecker.typecheckExpression(argExpr, expectedType);
 
-        const arg = try self.expression(argExpr, argType);
+        const arg =
+            if (argExpr == 0) blk: {
+                const function = self.typechecker.folder.getValue(
+                    try self.typechecker.folder.eval(func, funcType)
+                ).Function;
+
+                const default = function.defaults[i] orelse
+                    return Error.MissingDefaultValue;
+
+                break :blk try self.typechecker.builder.literal(
+                    try self.addConstant(default, argType)
+                );
+            }
+            else try self.expression(argExpr, argType);
 
         if (self.typechecker.context.settings.buildInfo.backend == .QBE) {
             if (expectedType) |targetType| {
@@ -2067,7 +2082,11 @@ fn expressionList(self: *Lowerer, extraPtr: defines.OpaquePtr, expected: TypeID)
             .Pointer => |ptr| if (isSliceLiteral) ptr.child else expected,
             else => expected,
         });
-        exs[i] = try self.expression(ast.extra[@intCast(exprPtr)], t);
+        exs[i] = try self.expression(
+            if (ast.extra[@intCast(exprPtr)] == 0) eti.Struct.fields[i].default.?
+            else ast.extra[@intCast(exprPtr)],
+            t
+        );
     }
 
     return switch (eti) {

@@ -2018,7 +2018,28 @@ pub fn typecheckCall(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpec
     const checked = @min(args.len, paramTypes.len);
 
     for (paramTypes[0..checked], args[0..checked], start..) |argType, expr, index| {
-        const exprType = try self.typecheckExpression(expr, argType);
+        const exprType =
+            if (expr == 0) exprType: {
+                const mfunc = self.folder.attemptEval(ast.extra[extraPtr], lhsType);
+
+                if (mfunc) |f| {
+                    const rfunc = self.folder.getValue(f).Function;
+                    if (rfunc.defaults[index]) |_| {
+                        break :exprType argType;
+                    }
+                    else {
+                        self.report("Attempt to use default argument in function call, when no default value is provided for parameter '{s}'.", .{
+                            self.builder.getInternedString(rfunc.args[index]),
+                        });
+                        return Error.MissingDefaultValue;
+                    }
+                }
+                else {
+                    self.report("Attempt to use default argument values on indirect function call.", .{});
+                    return Error.MissingDefaultValue;
+                }
+            }
+            else try self.typecheckExpression(expr, argType);
 
         self.assertCanCoerce(argType, exprType) catch {
             self.report(
