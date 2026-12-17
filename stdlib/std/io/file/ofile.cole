@@ -36,7 +36,7 @@ pub let OFile = struct {
         gpa.dealloc(u8)(path);
 
         return
-            if (res == undefined) (@None, ())
+            if (res == default) (@None, ())
             else (@Some, res);
     };
 };

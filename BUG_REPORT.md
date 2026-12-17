@@ -1,3 +1,66 @@
+## $open -- Comptime 'this' Error, Again -- #71 -- @ysufender --
+
+Self explanatory.
+
+### Reproduction --
+
+<pre><code>
+import std::collections::arraylist as arraylist_module;
+import std::memory::allocator as allocator_module;
+
+import std::c;
+import std;
+
+let Allocator = allocator_module::Allocator;
+let ArrayList = arraylist_module::ArrayList;
+let Opt = std::Option;
+
+pub let Tree = struct {
+    let Generations = ArrayList(u32);
+    let NameList    = ArrayList([]u8);
+
+    generations: Generations,
+    names      : NameList,
+
+    pub let init = fn (gpa: Allocator, prealloc: u32) -> Opt(mut Tree) {
+        let genres   = Generations::init(gpa, prealloc);
+        let nameres  = NameList::init(gpa, prealloc);
+
+        if
+            genres.tag == @None
+            or nameres .tag == @None {
+            switch genres    { @Some -> |s| s.&.deinit(gpa); else -> { } }
+            switch nameres   { @Some -> |s| s.&.deinit(gpa); else -> { } }
+
+            return (@None, ());
+        }
+
+        return default;
+    };
+};
+
+let main = fn (args: [][]u8) -> i32 {
+    let a = Tree::init(std::c::Allocator, 12);
+    return 0;
+};
+</code></pre>
+
+### Expected --
+
+Successful compilation.
+
+### Received --
+
+<pre><code>
+error: COMPTIME FOLDER: Use of 'this' outside typed scope.
+error: .... In /home/yusuf/proj/Cole/stdlib/std/collections/arraylist.cole 15:20
+error:         let Self = this();
+error:                    ^^^^
+
+Cannot print stack trace: stack tracing is disabled
+error: Compiler exited with code 138 <IllegalSyntax>
+</code></pre>
+
 ## $open -- Panic Handlers -- #69 -- @ysufender --
 
 Builds are missing panic handlers, including the unreachable calls.

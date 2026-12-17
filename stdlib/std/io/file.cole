@@ -34,11 +34,11 @@ pub let getInfo = fn (path: []u8) -> Info {
     if BI.platform == @Unix {
         let file = fopen(cast(path.ptr), "r");
 
-        if file == undefined {
+        if file == default {
             return (0);
         }
 
-        let status: mut stat = #(@noComptime) undefined;
+        let status: mut stat = #(@noComptime) default;
         let fd = fileno(file);
         _ = fstat(fd, status.&);
         _ = fclose(file);
@@ -49,15 +49,15 @@ pub let getInfo = fn (path: []u8) -> Info {
             cast(path.ptr),
             2147483648,
             1,
-            undefined,
+            default,
             3,
             128,
-            undefined,
+            default,
         );
-        if file == undefined {
+        if file == default {
             return (0);
         }
-        let info: mut BY_HANDLE_FILE_INFORMATION = undefined;
+        let info: mut BY_HANDLE_FILE_INFORMATION = default;
         _ = GetFileInformationByHandle(file, info.&);
         _ = CloseHandle(file);
         return BY_HANDLE_FILE_INFORMATION::toFileInfo(info.&);

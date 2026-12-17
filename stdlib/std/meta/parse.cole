@@ -280,7 +280,7 @@ let parseBytes = fn (T: type) -> Parser(T) {
     return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
         skipWs(in);
 
-        let buf: mut []mut u8 = undefined;
+        let buf: mut []mut u8 = default;
         switch gpa.alloc(u8)(16) {
             @Ok -> |mem| buf = mem[0..16];
             @Err -> return none(T);
@@ -379,7 +379,7 @@ let parseList = fn (T: type) -> Parser(T) {
     return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
         if !accept(in, '[') { return none(T); }
 
-        let buf: mut []mut Child = undefined;
+        let buf: mut []mut Child = default;
         switch gpa.alloc(Child)(8) {
             @Ok -> |mem| buf = mem[0..8];
             @Err -> return none(T);
@@ -586,7 +586,7 @@ let parseArray = fn (T: type) -> Parser(T) {
     };
 
     return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
-        let res: std::meta::makeMutable(T) = undefined;
+        let res: std::meta::makeMutable(T) = default;
         if !accept(in, '[') { return none(T); }
 
         for 0..arrayInfo.len, |i| {
@@ -619,7 +619,7 @@ let parseStruct = fn (T: type) -> Parser(T) {
     }
 
     return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
-        let res: std::meta::makeMutableDoppler(T) = undefined;
+        let res: std::meta::makeMutableDoppler(T) = default;
         if !accept(in, '{') { return none(T); }
 
         for #(@inline) 0..structInfo.fields.len, |i| {
@@ -662,7 +662,7 @@ let parseUnion = fn (T: type) -> Parser(T) {
     }
 
     return fn (gpa: Allocator, in: Stream::Input) -> Opt(T) {
-        let res: std::meta::makeMutableDoppler(T) = undefined;
+        let res: std::meta::makeMutableDoppler(T) = default;
         if !accept(in, '{') or !accept(in, '.') { return none(T); }
 
         for #(@inline) 1..unionInfo.fields.len, |i| {

@@ -27,8 +27,8 @@ pub let Arena = struct {
         let self: mut Arena = (
             gpa, 
             defaultChunkSize, 
-            undefined, 
-            undefined
+            default, 
+            default
         );
 
         switch Allocator::create(ChunkList)(gpa) {
@@ -97,7 +97,7 @@ pub let Arena = struct {
 
         if size > self.defaultChunkSize {
             let largeCap = size + alignment;
-            let newMem: mut []mut u8 = undefined;
+            let newMem: mut []mut u8 = default;
             switch Allocator::alloc(u8)(self.gpa, largeCap) {
                 @Ok -> |mem| newMem = mem;
                 @Err -> |err| return (@Err, err);
@@ -105,7 +105,7 @@ pub let Arena = struct {
 
             let largeChunk: Chunk = (largeCap, largeCap, newMem);
             
-            let newNode: mut []mut ChunkList = undefined;
+            let newNode: mut []mut ChunkList = default;
             switch Allocator::alloc(ChunkList)(self.gpa, 1) {
                 @Ok -> |mem| newNode = mem;
                 @Err -> |err| {
@@ -121,13 +121,13 @@ pub let Arena = struct {
             return (@Ok, largeChunk.data[lAlignedOffset .. lAlignedOffset + size]);
         }
 
-        let newMem: mut []mut u8 = undefined;
+        let newMem: mut []mut u8 = default;
         switch Allocator::alloc(u8)(self.gpa, self.defaultChunkSize) {
             @Ok -> |mem| newMem = mem;
             @Err -> |err| return (@Err, err);
         }
 
-        let oldNode: mut []mut ChunkList = undefined;
+        let oldNode: mut []mut ChunkList = default;
         switch Allocator::alloc(ChunkList)(self.gpa, 1) {
             @Ok -> |mem| oldNode = mem;
             @Err -> |err| {

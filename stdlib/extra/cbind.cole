@@ -134,13 +134,13 @@ pub let Name = struct {
     len: mut u32,
 
     pub let empty = fn () -> Name {
-        let name: mut Name = undefined;
+        let name: mut Name = default;
         name.len = 0;
         return name;
     };
 
     pub let fromToken = fn (token: Token) -> Name {
-        let name: mut Name = undefined;
+        let name: mut Name = default;
         name.len = 0;
 
         if token.len > 128 {
@@ -166,7 +166,7 @@ pub let Name = struct {
     };
 
     pub let appendDecimal = fn (self: *mut Name, value: usize) -> void {
-        let digits: mut [20]mut u8 = undefined;
+        let digits: mut [20]mut u8 = default;
         let count: mut u32 = 0;
         let number: mut usize = value;
 
@@ -193,7 +193,7 @@ pub let Name = struct {
     };
 
     pub let argument = fn (index: u32) -> Name {
-        let name: mut Name = undefined;
+        let name: mut Name = default;
         let wide: usize = cast(index);
         name.len = 0;
         appendText(name.&, "arg_");
@@ -202,7 +202,7 @@ pub let Name = struct {
     };
 
     pub let anonymous = fn (index: u32) -> Name {
-        let name: mut Name = undefined;
+        let name: mut Name = default;
         let wide: usize = cast(index);
         name.len = 0;
         appendText(name.&, "__cbind_anon_");
@@ -356,7 +356,7 @@ pub let Lexer = struct {
     };
 
     pub let init = fn (input: Stream::Input) -> mut Lexer {
-        let self: mut Lexer = undefined;
+        let self: mut Lexer = default;
 
         self.input = input;
         self.current = 0;
@@ -403,7 +403,7 @@ pub let Lexer = struct {
     pub let next = fn (self: *mut Lexer) -> Token {
         skipTrivia(self);
 
-        let token: mut Token = undefined;
+        let token: mut Token = default;
         token.len = 0;
         token.line = self.line;
         token.column = self.column;
@@ -557,7 +557,7 @@ pub let Attributes = struct {
     alignmentValue: mut u32,
 
     pub let init = fn () -> Attributes {
-        let result: mut Attributes = undefined;
+        let result: mut Attributes = default;
         result.len = 0;
         result.alignmentValue = 0;
         return result;
@@ -607,7 +607,7 @@ pub let TypeSpec = struct {
     tagIndex: mut i32,
 
     pub let init = fn () -> TypeSpec {
-        let spec: mut TypeSpec = undefined;
+        let spec: mut TypeSpec = default;
         spec.base = @Invalid;
         spec.name.len = 0;
         spec.isTypedef = false;
@@ -732,7 +732,7 @@ pub let Parser = struct {
         flags: *mut Flags,
         dryRun: bool
     ) -> std::Result(Parser, []u8) {
-        let self: mut Parser = undefined;
+        let self: mut Parser = default;
 
         self.lexer = Lexer::init(input);
         self.current = Lexer::next(self.lexer.&);
@@ -925,7 +925,7 @@ pub let Symbols = struct {
             return true;
         }
 
-        let entry: mut TypedefEntry = undefined;
+        let entry: mut TypedefEntry = default;
         entry.name = name;
         entry.opaque = opaque;
         entry.tagIndex = tagIndex;
@@ -985,7 +985,7 @@ pub let Symbols = struct {
             }
         }
 
-        let entry: mut TagEntry = undefined;
+        let entry: mut TagEntry = default;
         entry.name = name;
         entry.kind = kind;
         entry.complete = false;
@@ -1827,7 +1827,7 @@ pub let Decl = struct {
         self: *mut Parser,
         attributes: *mut Attributes
     ) -> Pointers {
-        let result: mut Pointers = undefined;
+        let result: mut Pointers = default;
         result.depth = 0;
         result.constMask = 0;
 
@@ -2111,7 +2111,7 @@ pub let Decl = struct {
             }
 
             while true {
-                let field: mut Field = undefined;
+                let field: mut Field = default;
                 field.attributes = fieldDeclarationAttributes;
                 field.name.len = 0;
                 field.pointerDepth = 0;
@@ -2239,7 +2239,7 @@ pub let Decl = struct {
                 return Parser::fail(self, "C function has more than 32 parameters.");
             }
 
-            let param: mut Parameter = undefined;
+            let param: mut Parameter = default;
             param.attributes = Attributes::init();
             param.name.len = 0;
 
@@ -2343,7 +2343,7 @@ pub let Decl = struct {
             return true;
         }
 
-        let decl: mut Declaration = undefined;
+        let decl: mut Declaration = default;
         decl.name.len = 0;
         decl.isFunction = false;
         decl.isFunctionPointer = false;
@@ -2498,7 +2498,7 @@ pub let Emit = struct {
             return self.output.writebuffer(text) == @Ok;
         }
 
-        let single: mut [1]mut u8 = undefined;
+        let single: mut [1]mut u8 = default;
 
         for 0..text.len, |i| {
             if self.atLineStart {
@@ -3260,7 +3260,7 @@ pub let fromSource = fn (
     source: []u8,
     out: Stream::Output
 ) -> std::Result(void, []u8) {
-    let flags: mut Flags = undefined;
+    let flags: mut Flags = default;
     if !Flags::init(flags.&, gpa, 16) {
         return (@Err, "Failed allocating the unsupported definition table.");
     }
@@ -3286,7 +3286,7 @@ pub let fromStream = fn (
     out: Stream::Output
 ) -> std::Result(void, []u8) {
     // The stream cannot be rewound, so buffer it and parse the buffer twice.
-    let bytes: mut Bytes = undefined;
+    let bytes: mut Bytes = default;
     if !Bytes::init(bytes.&, gpa, 4096) {
         return (@Err, "Failed allocating the C source buffer.");
     }

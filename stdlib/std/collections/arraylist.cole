@@ -15,7 +15,7 @@ pub let ArrayList = fn (T: type) -> type {
         let Self = this();
         let Overhead = 32;
 
-        pub let empty: Self = (undefined, 0);
+        pub let empty = Self(default, 0);
 
         pub let init = fn (allocator: Allocator, size: u32) -> Opt(Self) {
             if size == 0 {

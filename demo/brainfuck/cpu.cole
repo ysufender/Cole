@@ -15,7 +15,7 @@ pub let CPU = struct {
 };
 
 pub let init = fn (bytecode: []u8) -> CPU {
-    return CPU(undefined, bytecode, 0, 0);
+    return CPU(default, bytecode, 0, 0);
 };
 
 pub let cycle = fn (cpu: *mut CPU) -> bool {

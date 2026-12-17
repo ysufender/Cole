@@ -82,9 +82,9 @@ pub let Step = struct {
         return self;
     };
 
-    pub let prebuild = fn (self: Step) -> std::Option([]u8) {
+    pub let prebuild = fn (self: Step, silent: bool) -> std::Option([]u8) {
         for self.prebuildActions.items, |act| {
-            switch act.execute(self.gpa) {
+            switch act.execute(self.gpa, silent) {
                 @Some -> |s| return (@Some, s);
                 else -> { }
             }
@@ -93,9 +93,9 @@ pub let Step = struct {
         return (@None, ());
     };
 
-    pub let build = fn (self: Step) -> std::Option([]u8) {
+    pub let build = fn (self: Step, silent: bool) -> std::Option([]u8) {
         for self.actions.items, |act| {
-            switch act.execute(self.gpa) {
+            switch act.execute(self.gpa, silent) {
                 @Some -> |s| return (@Some, s);
                 else -> { }
             }
@@ -115,16 +115,18 @@ pub let Action = struct {
     file: []u8,
     argv: [][]u8,
 
-    pub let execute = fn (self: Action, gpa: Allocator) -> std::Option([]u8) {
-        return command(self.file, self.argv, gpa);
+    pub let execute = fn (self: Action, gpa: Allocator, silent: bool) -> std::Option([]u8) {
+        return command(self.file, self.argv, gpa, silent);
     };
 
-    let command = fn (cmd: []u8, argv: [][]u8, gpa: Allocator) -> std::Option([]u8) {
+    let command = fn (cmd: []u8, argv: [][]u8, gpa: Allocator, silent: bool) -> std::Option([]u8) {
         let stdout = std::io::StdOut();
         std::fmt::print("> Executing command '%' with arguments '%'", ([]u8, [][]u8))((cmd, argv), stdout);
         switch std::c::process::spawn(cmd, argv, gpa) {
             @Ok -> |res| {
-                _ = stdout.writebuffer(res.stdout);
+                if !silent {
+                    _ = stdout.writebuffer(res.stdout);
+                }
                 res.deinit(gpa);
 
                 if res.exitCode > 0 {

@@ -154,7 +154,7 @@ let main = fn (args: [][]u8) -> i32 {
 let getSettingOrelse = fn (ini: *INI::INI, section: []u8, value: []u8, orelse: u32) -> u32 {
     let _value = INI::get(ini, section, value);
 
-    if _value != undefined {
+    if _value != default {
         switch _value.tag {
             @Integer -> return _value.Integer;
             else -> return orelse; 

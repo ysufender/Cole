@@ -43,8 +43,8 @@ pub let Value = union(enum) {
     List     : []Value,
 
     pub let print = fn (self: *Value, allocator: Allocator, stream: Stream::Output) -> void {
-        if self == undefined {
-            _ = Stream::Output::writebuffer(stream, "<undefined>");
+        if self == default {
+            _ = Stream::Output::writebuffer(stream, "<default>");
             return;
         }
 
@@ -97,12 +97,12 @@ pub let get = fn (self: *INI, sectionName: mut []u8, fieldName: mut []u8) -> *Va
         }
     }
 
-    return undefined;
+    return default;
 };
 
 pub let loadStream = fn (allocator: Allocator, stream: Stream::Input) -> INI::LoadResult {
     let list = SectionList::init(allocator);
-    let section: mut *mut Section = undefined;
+    let section: mut *mut Section = default;
     let values = PairList::init(allocator);
 
     while true {
@@ -116,13 +116,13 @@ pub let loadStream = fn (allocator: Allocator, stream: Stream::Input) -> INI::Lo
             }
             @EOF -> break;
             @Section -> {
-                if section != undefined {
+                if section != default {
                     section.* = (section.name, PairList::slice(values.&, allocator));
                 }
 
                 section = SectionList::append(list.&, allocator, token.value);
 
-                if section == undefined {
+                if section == default {
                     _ = Stream::Output::writebuffer(IO::StdErr(), "Multiple initialization of section: ");
                     _ = Stream::Output::writeline(IO::StdErr(), token.value);
                     return (@Err, ());
@@ -139,7 +139,7 @@ pub let loadStream = fn (allocator: Allocator, stream: Stream::Input) -> INI::Lo
                 }
 
                 let val = tokenize(allocator, stream);
-                let value: mut Value = undefined;
+                let value: mut Value = default;
 
                 switch val.tokenType {
                     @Integer -> value = (@Integer, String::strToInt(val.value));
@@ -183,7 +183,7 @@ pub let loadStream = fn (allocator: Allocator, stream: Stream::Input) -> INI::Lo
         }
     }
 
-    if section != undefined {
+    if section != default {
         section.* = (section.name, PairList::slice(values.&, allocator));
     }
 
@@ -250,7 +250,7 @@ let SectionList = struct {
         {
             for 0..self.items.len, |idx| {
                 if String::equals(self.items[idx].name, section) {
-                    return undefined;
+                    return default;
                 }
             }
         }
@@ -261,7 +261,7 @@ let SectionList = struct {
 
         let idx = self.items.len;
         self.items = self.items[0..self.items.len + 1];
-        self.items[idx] = (section, undefined);
+        self.items[idx] = (section, default);
         return self.items[idx].&;
     };
 

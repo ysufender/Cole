@@ -2524,17 +2524,17 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
     if (decl.kind == .Builtin) {
         return if (Comptime.Folder.Builtin.isBuiltinType(decl.type)) comptime Comptime.Folder.Builtin.Type("type")
         else switch (decl.type) {
-            BuiltinIndex("undefined") => blk: {
+            BuiltinIndex("default") => blk: {
                 const expected =
                     if (determineExpected(maybeExpected)) |expected| expected
                     else {
-                        self.report("Unable to resolve the type of undefined value.", .{});
+                        self.report("Unable to resolve the type of default value.", .{});
                         return Error.MissingTypeSpecifier;
                     };
 
                 switch (self.typeTable.get(expected)) {
                     .Function => {
-                        self.report("Can't construct an undefined value of type '{s}'", .{
+                        self.report("Can't construct an default value of type '{s}'", .{
                             try self.typeName(self.arena.allocator(), expected),
                         });
                         return Error.UndefinedPointerType;

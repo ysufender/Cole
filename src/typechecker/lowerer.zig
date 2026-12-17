@@ -76,19 +76,19 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
     const ofType = self.typechecker.typeTable.get(ofTypePtr);
     return self.typechecker.builder.addConstant(switch (value) {
         .Int => |val| switch (ofType) {
-            .Integer, .ComptimeInt, =>switch (try self.typechecker.sizeOf(ofTypePtr)) {
+            .Integer, .ComptimeInt, => switch (try self.typechecker.sizeOf(ofTypePtr)) {
                 64 => .{ .Integer = .{
-                    .c_long = @intCast(val),
+                    .c_long = @intCast(val), // @Beware may cause problems on Windows
                 }},
                 32 => .{ .Integer = if (ofType.Integer.signed) .{
                     .i32 = @intCast(val),
                 } else .{
-                    .u32 = @intCast(val),
+                    .u32 = @truncate(@as(u64, @bitCast(val))),
                 }},
                 8 => .{ .Integer = if (ofType.Integer.signed) .{
                     .i8 = @intCast(val),
                 } else .{
-                    .u8 = @intCast(val),
+                    .u8 = @truncate(@as(u64, @bitCast(val))),
                 }},
                 1 => .{ .Integer = .{
                     .u8 = @intFromBool(ofType.Bool),
@@ -100,13 +100,13 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
             },
 
             .CInt => .{ .Integer = .{ .c_int = @intCast(val) } },
-            .CUInt => .{ .Integer = .{ .c_uint = @intCast(val) } },
+            .CUInt => .{ .Integer = .{ .c_uint = @truncate(@as(u64, @bitCast(val))) } },
             .CChar => .{ .Integer = .{ .c_char = @intCast(val) } },
-            .CUChar => .{ .Integer = .{ .c_uchar = @intCast(val) } },
+            .CUChar => .{ .Integer = .{ .c_uchar = @truncate(@as(u64, @bitCast(val))) } },
             .CLong => .{ .Integer = .{ .c_long = @intCast(val) } },
-            .CULong => .{ .Integer = .{ .c_ulong = @intCast(val) } },
+            .CULong => .{ .Integer = .{ .c_ulong = @truncate(@as(u64, @bitCast(val))) } },
             .CShort => .{ .Integer = .{ .c_short = @intCast(val) } },
-            .CUShort => .{ .Integer = .{ .c_ushort = @intCast(val) } },
+            .CUShort => .{ .Integer = .{ .c_ushort = @truncate(@as(u64, @bitCast(val))) } },
             .CSize => .{ .Integer = .{ .c_size = @intCast(val) } },
 
             .Float => |flt| .{
@@ -121,7 +121,7 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
             },
 
             .Bool => .{
-                .Integer = .{ .u32 = @intCast(value.Int) },
+                .Integer = .{ .u8 = @intCast(value.Int) },
             },
 
             else => |t| {

@@ -1,0 +1,268 @@
+import std::memory::allocator as Malloc;
+import std::c::memory;
+import std::meta;
+import std;
+
+import builtin;
+
+let Allocator = Malloc::Allocator;
+let Error = Malloc::Error;
+let Res = std::Result;
+let Opt = std::Option;
+
+let ColumnType = fn (E: type) -> type {
+    return mut []mut E;
+};
+
+pub let MultiArrayList = fn (T: type) -> type {
+    let fields = switch typeInfo(T) {
+        @Struct -> |info| info.fields,
+        @Union -> |info| if (info.isTagged) info.fields else compileError("MultiArrayList only supports tagged unions."),
+        else -> compileError("MultiArrayList only supports structs and unions."),
+    };
+
+    let isUnion = switch typeInfo(T) {
+        @Union -> true,
+        else -> false,
+    };
+
+    let Doppler = std::meta::makeMutableDoppler(T);
+
+    let columnFields: [fields.len]mut builtin::FieldInfo = default;
+
+    for 0..fields.len, |i| {
+        columnFields[i] = (true, fields[i].name, ColumnType(fields[i].valueType), false, (@None, ()));
+    }
+
+    let Columns = newType((@Struct, (false, "", unsafeCast(columnFields[0..columnFields.len]), (), false)));
+
+    return struct {
+        items   : mut Columns,
+        len     : mut u32,
+        capacity: mut u32,
+
+        let Self = this();
+        let Overhead = 32;
+
+        pub let empty: Self = (default, 0, 0);
+
+        pub let init = fn (allocator: Allocator, size: u32) -> Opt(Self) {
+            if size == 0 {
+                return (@Some, empty);
+            }
+
+            let self: mut Self = empty;
+            switch allocColumns(self.&, allocator, size) {
+                @Ok -> { }
+                @Err -> return (@None, ());
+            }
+
+            self.capacity = size;
+            return (@Some, self);
+        };
+
+        pub let deinit = fn (self: *mut Self, gpa: Allocator) -> void {
+            for #(@inline) 0..fields.len, |i| {
+                let fld = fields[i];
+
+                if sizeOf(fld.valueType) != 0 {
+                    gpa.dealloc(fld.valueType)(field(self.items, fld.name)[0..self.capacity]);
+                }
+            }
+        };
+
+        pub let reserve = fn (self: *mut Self, allocator: Allocator, size: u32) -> Res(void, Error) {
+            if self.capacity >= size {
+                return (@Ok, ());
+            }
+
+            if self.capacity == 0 {
+                switch allocColumns(self, allocator, size) {
+                    @Ok -> {
+                        self.capacity = size;
+                        return (@Ok, ());
+                    }
+                    @Err -> |err| return (@Err, err);
+                }
+            }
+
+            for #(@inline) 0..fields.len, |i| {
+                let fld = fields[i];
+
+                if sizeOf(fld.valueType) != 0 {
+                    switch allocator.realloc(fld.valueType)(field(self.items, fld.name)[0..self.capacity], size) {
+                        @Ok -> |mem| field(self.items, fld.name) = mem[0..self.len];
+                        @Err -> |err| return (@Err, err);
+                    }
+                }
+            }
+
+            self.capacity = size;
+            return (@Ok, ());
+        };
+
+        pub let set = fn (self: *mut Self, index: u32, elem: T) -> void {
+            if isUnion {
+                field(self.items, fields[0].name)[index] = elem.tag;
+
+                for #(@inline) 1..fields.len, |i| {
+                    let fld = fields[i];
+
+                    if sizeOf(fld.valueType) != 0 {
+                        if i - 1 == cast(elem.tag) {
+                            field(self.items, fld.name)[index] = field(elem, fld.name);
+                        }
+                    }
+                }
+            }
+            else {
+                for #(@inline) 0..fields.len, |i| {
+                    let fld = fields[i];
+
+                    if sizeOf(fld.valueType) != 0 {
+                        field(self.items, fld.name)[index] = field(elem, fld.name);
+                    }
+                }
+            }
+        };
+
+        pub let get = fn (self: *Self, index: u32) -> T {
+            let res: Doppler = default;
+
+            if isUnion {
+                res.tag = field(self.items, fields[0].name)[index];
+
+                for #(@inline) 1..fields.len, |i| {
+                    let fld = fields[i];
+
+                    if sizeOf(fld.valueType) != 0 {
+                        if i - 1 == cast(res.tag) {
+                            field(res, fld.name) = field(self.items, fld.name)[index];
+                        }
+                    }
+                }
+            }
+            else {
+                for #(@inline) 0..fields.len, |i| {
+                    let fld = fields[i];
+
+                    if sizeOf(fld.valueType) != 0 {
+                        field(res, fld.name) = field(self.items, fld.name)[index];
+                    }
+                }
+            }
+
+            return as(*T, cast(res.&)).*;
+        };
+
+        pub let append = fn (self: *mut Self, allocator: Allocator, elem: T) -> Res(void, Error) {
+            switch addOne(self, allocator) {
+                @Ok -> |index| {
+                    set(self, index, elem);
+                    return (@Ok, ());
+                }
+                @Err -> |err| return (@Err, err);
+            }
+
+            unreachable();
+        };
+
+        pub let addOne = fn (self: *mut Self, allocator: Allocator) -> Res(u32, Error) {
+            if self.len >= self.capacity {
+                switch self.reserve(allocator, if (self.capacity == 0) Overhead else self.capacity * 2) {
+                    @Ok -> { }
+                    @Err -> |err| return (@Err, err);
+                }
+            }
+
+            let index = self.len;
+
+            for #(@inline) 0..fields.len, |i| {
+                let fld = fields[i];
+
+                if sizeOf(fld.valueType) != 0 {
+                    field(self.items, fld.name) = field(self.items, fld.name)[0..index + 1];
+                }
+            }
+
+            self.len = index + 1;
+            return (@Ok, index);
+        };
+
+        pub let remove = fn (self: *mut Self, index: u32) -> bool {
+            let len = self.len;
+
+            if index >= len {
+                return false;
+            }
+
+            let i: mut u32 = index;
+
+            while i + 1 < len {
+                for #(@inline) 0..fields.len, |c| {
+                    let fld = fields[c];
+
+                    if sizeOf(fld.valueType) != 0 {
+                        field(self.items, fld.name)[i] = field(self.items, fld.name)[i + 1];
+                    }
+                }
+
+                i = i + 1;
+            }
+
+            for #(@inline) 0..fields.len, |c| {
+                let fld = fields[c];
+
+                if sizeOf(fld.valueType) != 0 {
+                    field(self.items, fld.name) = field(self.items, fld.name)[0..len - 1];
+                }
+            }
+
+            self.len = len - 1;
+
+            return true;
+        };
+
+        let allocColumns = fn (self: *mut Self, allocator: Allocator, size: u32) -> Res(void, Error) {
+            let done: mut u32 = 0;
+            let failed: mut bool = false;
+            let failure: mut Error = default;
+
+            for #(@inline) 0..fields.len, |i| {
+                let fld = fields[i];
+
+                if !failed {
+                    if sizeOf(fld.valueType) != 0 {
+                        switch allocator.alloc(fld.valueType)(size) {
+                            @Ok -> |mem| {
+                                field(self.items, fld.name) = mem[0..0];
+                                done = done + 1;
+                            }
+                            @Err -> |err| {
+                                failed = true;
+                                failure = err;
+                            }
+                        }
+                    }
+                    else {
+                        done = done + 1;
+                    }
+                }
+            }
+
+            if failed {
+                for #(@inline) 0..fields.len, |i| {
+                    let fld = fields[i];
+
+                    if sizeOf(fld.valueType) != 0 and i < done {
+                        allocator.dealloc(fld.valueType)(field(self.items, fld.name)[0..size]);
+                    }
+                }
+
+                return (@Err, failure);
+            }
+
+            return (@Ok, ());
+        };
+    };
+};

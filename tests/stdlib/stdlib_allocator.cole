@@ -13,7 +13,7 @@ let Alloc = std::memory::allocator::Allocator;
 let main = fn (args: [][]u8) -> i32 {
     let ints = switch Alloc::alloc(i32)(C::Allocator, 4) {
         @Ok -> |res| res,
-        @Err -> undefined,
+        @Err -> default,
     };
     pi(ints.len);
     ints[0] = 5;

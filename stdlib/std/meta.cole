@@ -41,7 +41,7 @@ pub let makeMutableDoppler = fn (T: type) -> type {
         else -> compileError("Mutable doppler is only creatable for structs and unions."),
     };
 
-    let fields: [info.fields.len]mut builtin::FieldInfo = undefined;
+    let fields: [info.fields.len]mut builtin::FieldInfo = default;
 
     for 0..info.fields.len, |idx| {
         fields[idx] = (
@@ -49,11 +49,12 @@ pub let makeMutableDoppler = fn (T: type) -> type {
             info.fields[idx].name,
             makeMutable(info.fields[idx].valueType),
             info.fields[idx].isComptime,
+            info.fields[idx].default,
         );
     }
 
     return newType(switch typeInfo(T) {
-        @Union -> (@Union, (info.isTagged, info.tag, true, "", unsafeCast(fields[0..fields.len]), undefined)),
+        @Union -> (@Union, (info.isTagged, info.tag, true, "", unsafeCast(fields[0..fields.len]), default)),
         @Struct -> (@Struct, (true, "", unsafeCast(fields[0..fields.len]), (), info.isTuple)),
         else -> unreachable(),
     });

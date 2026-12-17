@@ -31,13 +31,13 @@ pub let DynamicBitSet = fn (Backing: type) -> type {
                     let i: mut u32 = 0;
 
                     while (i < wordCount) {
-                        if (words.addOne(gpa).tag == @Err) {
-                            words.deinit(gpa);
+                        if (words.&.addOne(gpa).tag == @Err) {
+                            words.&.deinit(gpa);
                             return (@None, ());
                         }
 
                         let word = words.items[i].&;
-                        word = if (initial) ones else zero;
+                        word.* = if (initial) ones else zero;
 
                         i = i + 1;
                     }
@@ -63,14 +63,14 @@ pub let DynamicBitSet = fn (Backing: type) -> type {
                 capacity / BackingBitSize
                 + (if (capacity % BackingBitSize == 0) 0 else 1);
 
-            return self.backing.reserve(gpa, wordCount).tag == @Ok;
+            return self.backing.&.reserve(gpa, wordCount).tag == @Ok;
         };
 
         pub let append = fn (self: *mut Self, gpa: Allocator, initial: bool) -> bool {
             let wordIndex = self.bitCount / BackingBitSize;
 
             if (wordIndex == self.backing.items.len) {
-                if (self.backing.addOne(gpa).tag == @Err) {
+                if (self.backing.&.addOne(gpa).tag == @Err) {
                     return false;
                 }
 
@@ -132,7 +132,7 @@ pub let DynamicBitSet = fn (Backing: type) -> type {
         };
 
         pub let unset = fn (self: *mut Self, index: u32) -> bool {
-            return self.set(index, false);
+            return self.&.set(index, false);
         };
 
         pub let toggle = fn (self: *mut Self, index: u32) -> bool {
@@ -160,7 +160,7 @@ pub let DynamicBitSet = fn (Backing: type) -> type {
             }
 
             while (self.bitCount < newSize) {
-                if (!self.append(gpa, initial)) {
+                if (!self.&.append(gpa, initial)) {
                     return false;
                 }
             }
@@ -173,7 +173,7 @@ pub let DynamicBitSet = fn (Backing: type) -> type {
         };
 
         pub let deinit = fn (self: *mut Self, gpa: Allocator) -> void {
-            self.backing.deinit(gpa);
+            self.backing.&.deinit(gpa);
             self.bitCount = 0;
         };
     };

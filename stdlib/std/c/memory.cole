@@ -2,7 +2,7 @@ import std::memory::allocator;
 
 let Result = std::memory::allocator::Result;
 
-pub let Allocator= std::memory::allocator::Allocator(undefined, create, destroy, alloc, dealloc, _realloc);
+pub let Allocator= std::memory::allocator::Allocator(default, create, destroy, alloc, dealloc, _realloc);
 
 pub let copy = fn (T: type) -> *fn ([]mut T, []T) -> void {
     return fn (to: []mut T, from: []T) -> void {
@@ -14,7 +14,7 @@ let create = fn (ctx: *mut void, size: u32) -> Result(*mut void) {
     let res: *mut void = cast(malloc(size));
 
     return
-        if (res == undefined) (@Err, @OutOfMemory)
+        if (res == default) (@Err, @OutOfMemory)
         else (@Ok, res);
 };
 
@@ -26,7 +26,7 @@ let alloc = fn (ctx: *mut void, count: u32, sizeBytesEach: u32) -> Result([]mut 
     let res: [@c]mut void = malloc(count * sizeBytesEach);
 
     return
-        if (res == undefined) (@Err, @OutOfMemory)
+        if (res == default) (@Err, @OutOfMemory)
         else (@Ok, res[0..count * sizeBytesEach]);
 };
 
@@ -38,7 +38,7 @@ let _realloc = fn (ctx: *mut void, ptr: []mut void, nlen: u32, sizeBytesEach: u3
     let res = realloc(ptr.ptr, nlen * sizeBytesEach);
 
     return
-        if (res == undefined) (@Err, @OutOfMemory)
+        if (res == default) (@Err, @OutOfMemory)
         else (@Ok, res[0..nlen * sizeBytesEach]);
 };
 

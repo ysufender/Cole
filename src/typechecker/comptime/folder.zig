@@ -1395,11 +1395,11 @@ fn evalBuiltin(self: *Folder, ptr: defines.DeclPtr, decl: *const Resolver.Declar
     return
         if (Builtin.isBuiltinType(decl.type)) self.appendValue( .{ .Type = decl.type })
         else switch (decl.type) {
-            BI("undefined") =>
+            BI("default") =>
                 if (Typechecker.determineExpected(maybeExpected)) |expected| {
                     switch (self.typechecker.typeTable.get(expected)) {
                         .Function => {
-                            self.report("Can't construct an undefined value of type '{s}'", .{
+                            self.report("Can't construct an default value of type '{s}'", .{
                                 try self.typechecker.typeName(self.arena.allocator(), expected),
                             });
                             return Error.UndefinedPointerType;
@@ -1411,7 +1411,7 @@ fn evalBuiltin(self: *Folder, ptr: defines.DeclPtr, decl: *const Resolver.Declar
                     return self.constructUndefined(expected);
                 }
                 else {
-                    self.report("Unable to infer the type of undefined value.", .{});
+                    self.report("Unable to infer the type of default value.", .{});
                     return Error.MissingTypeSpecifier;
                 },
             else => {
@@ -3079,7 +3079,7 @@ fn newTypeField(self: *Folder, value: Comptime.Value, idx: u32) Error!Comptime.V
     };
 
     if (field == .Undefined) {
-        self.report("Use of an undefined value in 'TypeInfo' passed to 'newType'.", .{});
+        self.report("Use of a default value in 'TypeInfo' passed to 'newType'.", .{});
         return Error.UseOfUndefinedValue;
     }
 
@@ -3090,7 +3090,7 @@ fn newTypeBool(self: *Folder, value: Comptime.Value) Error!bool {
     return switch (value) {
         .Bool => |b| b,
         .Undefined => {
-            self.report("Use of an undefined value in 'TypeInfo' passed to 'newType'.", .{});
+            self.report("Use of a default value in 'TypeInfo' passed to 'newType'.", .{});
             return Error.UseOfUndefinedValue;
         },
         else => return common.debug.ShouldBeImpossible(undefined, @src()),
@@ -3802,7 +3802,7 @@ fn expectDefined(self: *Folder, exprPtr: defines.ExpressionPtr, maybeExpected: ?
     const value = self.getValue(valuePtr);
     return switch (value) {
         .Undefined => {
-            self.report("Attempt to perform operations on undefined value of type '{s}'.", .{
+            self.report("Attempt to perform operations o default value of type '{s}'.", .{
                 try self.typechecker.typeName(self.arena.allocator(), try self.typechecker.typecheckValue(valuePtr, null))
             });
             return Error.UseOfUndefinedValue;
@@ -3885,7 +3885,7 @@ pub fn constructUndefined(self: *Folder, valueType: TypeID) Error!Comptime.Value
             const payloadIndex: usize = @intFromBool(uni.isTagged);
 
             if (uni.fields.len <= payloadIndex) {
-                self.report("Cannot construct undefined value of empty union '{s}'.", .{
+                self.report("Cannot construct default value of empty union '{s}'.", .{
                     self.typechecker.builder.getInternedString(uni.name),
                 });
                 return Error.IllegalSyntax;
