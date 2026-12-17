@@ -1,0 +1,40 @@
+import std::collections::arraylist as arraylist_module;
+import std::memory::allocator as allocator_module;
+
+import std::debug;
+import std::c;
+import std;
+
+let Allocator = allocator_module::Allocator;
+let ArrayList = arraylist_module::ArrayList;
+let Opt = std::Option;
+
+pub let Tree = struct {
+    let Generations = ArrayList(u32);
+    let NameList    = ArrayList([]u8);
+
+    generations: Generations,
+    names      : NameList,
+
+    pub let init = fn (gpa: Allocator, prealloc: u32) -> Opt(mut Tree) {
+        let genres   = Generations::init(gpa, prealloc);
+        let nameres  = NameList::init(gpa, prealloc);
+
+        if
+            genres.tag == @None
+            or nameres .tag == @None {
+            switch genres    { @Some -> |s| s.&.deinit(gpa); else -> { } }
+            switch nameres   { @Some -> |s| s.&.deinit(gpa); else -> { } }
+
+            return (@None, ());
+        }
+
+        return default;
+    };
+};
+
+let main = fn (args: [][]u8) -> i32 {
+    let a = Tree::init(std::c::Allocator, 12).Some;
+    std::debug::print("%", (Tree))((a));
+    return 0;
+};

@@ -1157,7 +1157,7 @@ pub fn evalDecl(self: *Folder, declPtr: defines.DeclPtr, maybeExpected: ?TypeID)
     defer self.typechecker.currentScope = prevScope;
 
     const prevInstance = self.currentInstantiation;
-    if (prevInstance == null and decl.kind != .Builtin and self.scopeTypes.contains(decl.scope)) {
+    if (decl.kind != .Builtin and self.scopeTypes.contains(decl.scope)) {
         self.currentInstantiation = decl.scope;
     }
     defer self.currentInstantiation = prevInstance;

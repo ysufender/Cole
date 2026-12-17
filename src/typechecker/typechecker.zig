@@ -2560,7 +2560,7 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
     const prevScope = self.currentScope;
     const prevInst = self.folder.currentInstantiation;
     const prevDiscovering = self.folder.discoveringScope;
-    if (prevInst == null and self.folder.scopeTypes.contains(decl.scope)) {
+    if (self.folder.scopeTypes.contains(decl.scope)) {
         self.folder.currentInstantiation = decl.scope;
         self.folder.discoveringScope = decl.scope;
     }
