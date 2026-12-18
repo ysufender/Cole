@@ -84,6 +84,8 @@ return {
     },
 
     ["control"] = {
+        "control_defer_loop",
+        "control_defer_normal",
         "control_if_chain",
         "control_if_parenthesized",
         "control_if_expr",

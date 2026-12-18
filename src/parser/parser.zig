@@ -300,13 +300,11 @@ fn statement(self: *Parser) StatementResult {
             self.report("Trailing semicolons are not permitted.", .{});
             return error.InvalidToken;
         },
-        // .Defer => self.deferStatement(),
-        .Defer => return common.debug.NotImplemented(self.context.log, @src()),
+        .Defer => self.deferStatement(),
         else => self.expressionStmt(),
     };
 }
 
-/// Defer only allows function calls and assignments, for now.
 fn deferStatement(self: *Parser) StatementResult {
     const deferred = try self.statement();
     const result = try self.alloc(Statement);

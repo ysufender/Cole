@@ -1,0 +1,10 @@
+import std::debug;
+
+let main = fn (args: [][]u8) -> i32 {
+    defer std::debug::print("%", ([]u8))(("Last"));
+    for 0..3, |i| {
+        defer std::debug::print("Second: %", (u32))((i));
+        std::debug::print("First: %", (u32))((i));
+    }
+    return 0;
+};

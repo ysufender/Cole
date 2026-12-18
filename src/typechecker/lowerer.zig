@@ -290,31 +290,87 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
     });
 }
 
-fn unwindDefers(self: *Lowerer, upTo: u32) Error!?defines.Range {
-    var tmpDefers = self.defers;
+fn withDefers(self: *Lowerer, targetDepth: u32, prefix: ?JIR.Ptr, terminator: JIR.Ptr) Error!JIR.Ptr {
+    const deferred = try self.unwindDefers(targetDepth);
+
+    const prefixCount: usize = if (prefix != null) 1 else 0;
+
+    if (deferred.len == 0 and prefixCount == 0) {
+        return terminator;
+    }
+
+    const statements = self.typechecker.arena.allocator().alloc(
+        JIR.Ptr,
+        prefixCount + deferred.len + 1,
+    ) catch return Error.AllocatorFailure;
+
+    var index: usize = 0;
+
+    if (prefix) |node| {
+        statements[index] = node;
+        index += 1;
+    }
+
+    @memcpy(
+        statements[index .. index + deferred.len],
+        deferred,
+    );
+
+    index += deferred.len;
+    statements[index] = terminator;
+
+    return self.typechecker.builder.scope(
+        try self.typechecker.folder.generateRandomName(.Block),
+        statements,
+    );
+}
+
+fn unwindDefers(self: *Lowerer, targetDepth: u32) Error![]const JIR.Ptr {
+    assert(targetDepth <= self.scopes.index);
+
+    var countScopes = self.scopes;
+    var count: usize = 0;
+
+    while (countScopes.index > targetDepth) {
+        const deferCount = countScopes.pop()
+            orelse return common.debug.ShouldBeImpossible(
+                self.typechecker.context.log,
+                @src(),
+            );
+
+        count += @as(usize, deferCount);
+    }
+
+    const result = self.typechecker.arena.allocator().alloc(
+        JIR.Ptr,
+        count,
+    ) catch return Error.AllocatorFailure;
+
     var tmpScopes = self.scopes;
+    var tmpDefers = self.defers;
 
-    var range: ?defines.Range = null;
+    var index: usize = 0;
 
-    for (0..upTo) |_| {
-        const deferCount = tmpScopes.pop() orelse 0;
+    while (tmpScopes.index > targetDepth) {
+        const deferCount = tmpScopes.pop()
+            orelse return common.debug.ShouldBeImpossible(
+                self.typechecker.context.log,
+                @src(),
+            );
+
         for (0..deferCount) |_| {
-            const stmtPtr = tmpDefers.pop() orelse return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
-            const stmtRange = try self.statement(stmtPtr);
+            const stmtPtr = tmpDefers.pop()
+                orelse return common.debug.ShouldBeImpossible(
+                    self.typechecker.context.log,
+                    @src(),
+                );
 
-            range =
-                if(range) |r| .{
-                    .start = r.start,
-                    .end = stmtRange.end + 1,
-                }
-                else .{
-                    .start = stmtRange.start,
-                    .end = stmtRange.end + 1,
-                };
+            result[index] = try self.statement(stmtPtr);
+            index += 1;
         }
     }
 
-    return range;
+    return result;
 }
 
 pub fn statement(self: *Lowerer, statementPtr: defines.StatementPtr) Error!JIR.Ptr {
@@ -599,31 +655,29 @@ fn @"defer"(self: *Lowerer, stmtPtr: defines.StatementPtr) Error!JIR.Ptr {
 fn @"continue"(self: *Lowerer) Error!JIR.Ptr {
     const startLabel = std.fmt.allocPrint(
         self.typechecker.arena.allocator(),
-        "{s}_Check", .{
-            self.lastLoop,
-        },
+        "{s}_Check",
+        .{self.lastLoop},
     ) catch return Error.AllocatorFailure;
 
-    const end = try self.typechecker.builder.jump(
+    const jump = try self.typechecker.builder.jump(
         try self.typechecker.builder.internString(startLabel),
     );
 
-    return end;
+    return self.withDefers(self.lastLoopDepth, null, jump);
 }
 
 fn @"break"(self: *Lowerer) Error!JIR.Ptr {
     const endLabel = std.fmt.allocPrint(
         self.typechecker.arena.allocator(),
-        "{s}_End", .{
-            self.lastLoop,
-        },
+        "{s}_End",
+        .{self.lastLoop},
     ) catch return Error.AllocatorFailure;
 
-    const end = try self.typechecker.builder.jump(
+    const jump = try self.typechecker.builder.jump(
         try self.typechecker.builder.internString(endLabel),
     );
 
-    return end;
+    return self.withDefers(self.lastLoopDepth, null, jump);
 }
 
 fn rangeForLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser.AST) Error!JIR.Ptr {
@@ -732,6 +786,10 @@ fn rangeForLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser.
 }
 
 fn forLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser.AST) Error!JIR.Ptr {
+    const prevLoopDepth = self.lastLoopDepth;
+    self.lastLoopDepth = self.scopes.index;
+    defer self.lastLoopDepth = prevLoopDepth;
+
     const isRange = ast.extra[extraPtr + 1] == 1;
 
     // @Note the typechecker already verified that an '@inline' range/iterable is comptime known.
@@ -1047,6 +1105,10 @@ fn loop(
 ) Error!JIR.Ptr {
     if (loopType == .For) return self.forLoop(extraPtr, ast);
 
+    const prevLoopDepth = self.lastLoopDepth;
+    self.lastLoopDepth = self.scopes.index;
+    defer self.lastLoopDepth = prevLoopDepth;
+
     const loopLabel = try self.typechecker.folder.generateRandomNameString(.Loop);
     const previousLoop = self.lastLoop;
     self.lastLoop = loopLabel;
@@ -1192,11 +1254,42 @@ fn @"return"(self: *Lowerer, _expr: defines.ExpressionPtr) Error!JIR.Ptr {
 
     const noValue = ast.expressions.get(_expr).value == 0;
 
-    const expr =
-        if (noValue) 0
-        else try self.expression(_expr, self.lastReturnType);
-    const start = try self.typechecker.builder.@"return"(!noValue, expr);
-    return start;
+    var prefix: ?JIR.Ptr = null;
+    var returnValue: JIR.Ptr = 0;
+    var hasReturnValue = !noValue;
+
+    if (!noValue) {
+        const value = try self.expression(_expr, self.lastReturnType);
+
+        if (self.typechecker.typeTable.get(self.lastReturnType).isZeroBit()) {
+            prefix = value;
+            hasReturnValue = false;
+        } else {
+            const name = try self.typechecker.folder.generateRandomName(.Obj);
+
+            prefix = try self.typechecker.builder.variableDef(
+                false,
+                self.lastReturnType,
+                name,
+                false,
+                value,
+                null,
+            );
+
+            returnValue = try self.typechecker.builder.identifier(
+                name,
+                0,
+                self.lastReturnType,
+            );
+        }
+    }
+
+    const ret = try self.typechecker.builder.@"return"(
+        hasReturnValue,
+        returnValue,
+    );
+
+    return self.withDefers(0, prefix, ret);
 }
 
 fn block(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
@@ -1208,30 +1301,57 @@ fn block(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
     };
 
     try self.scopes.push(0);
-
     _ = self.typechecker.builder.data.addOne(self.typechecker.builder.allocator)
         catch return Error.AllocatorFailure;
 
-    const stmts = self.typechecker.builder.allocator.alloc(JIR.Ptr, statements.len())
-        catch return Error.AllocatorFailure;
+    const lowered = self.typechecker.arena.allocator().alloc(
+        JIR.Ptr,
+        statements.len(),
+    ) catch return Error.AllocatorFailure;
 
-    for (statements.start..statements.end, 0..) |stmt, i| {
-        stmts[i] = try self.statement(ast.extra[@intCast(stmt)]);
+    var loweredCount: usize = 0;
+
+    for (statements.start..statements.end) |stmt| {
+        const stmtPtr = ast.extra[@intCast(stmt)];
+        const node = try self.statement(stmtPtr);
+
+        if (ast.statements.get(stmtPtr).type != .Defer) {
+            lowered[loweredCount] = node;
+            loweredCount += 1;
+        }
     }
 
     const deferCount = self.scopes.pop() orelse 0;
+    const emitDefers = !self.typechecker.getFlag(.CoveredAllPaths);
+
+    const emittedDeferCount: usize =
+        if (emitDefers) @intCast(deferCount) else 0;
+
+    const result = self.typechecker.arena.allocator().alloc(
+        JIR.Ptr,
+        loweredCount + emittedDeferCount,
+    ) catch return Error.AllocatorFailure;
+
+    @memcpy(result[0..loweredCount], lowered[0..loweredCount]);
+
+    var resultIndex = loweredCount;
+
     for (0..deferCount) |_| {
         const stmtPtr = self.defers.pop()
-            orelse return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
+            orelse return common.debug.ShouldBeImpossible(
+                self.typechecker.context.log,
+                @src(),
+            );
 
-        if (!self.typechecker.getFlag(.CoveredAllPaths)) {
-            _ = try self.statement(stmtPtr);
+        if (emitDefers) {
+            result[resultIndex] = try self.statement(stmtPtr);
+            resultIndex += 1;
         }
     }
 
     return self.typechecker.builder.scope(
         try self.typechecker.folder.generateRandomName(.Block),
-        stmts,
+        result,
     );
 }
 

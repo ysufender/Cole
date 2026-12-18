@@ -605,8 +605,16 @@ fn typecheckDefer(self: *Typechecker, stmtPtr: defines.StatementPtr) Error!void 
         return Error.DeferOutsideDeferrableScope;
     }
 
-    _ = self.setFlag(.InDefer, true);
-    defer _ = self.setFlag(.InDefer, false);
+    const prevDefer = self.setFlag(.InDefer, true);
+    const prevCovered = self.setFlag(.CoveredAllPaths, false);
+    const prevLoop = self.setFlag(.InLoop, false);
+
+    defer {
+        _ = self.setFlag(.CoveredAllPaths, prevCovered);
+        _ = self.setFlag(.InDefer, prevDefer);
+        _ = self.setFlag(.InLoop, prevLoop);
+    }
+
     try self.typecheckStatement(stmtPtr, comptime Comptime.Folder.Builtin.Type("void"));
 }
 
@@ -614,10 +622,6 @@ fn typecheckLoopControl(self: *Typechecker, _: defines.OpaquePtr) Error!void {
     if (!self.getFlag(.InLoop)) {
         self.report("Loop control statement outside loop body.", .{});
         return Error.LoopControlOutsideLoopScope;
-    }
-    else if (self.getFlag(.InDefer)) {
-        self.report("Defer statements can't have loop control statements.", .{});
-        return Error.DeferOutsideDeferrableScope;
     }
 }
 
