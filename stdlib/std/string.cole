@@ -1,9 +1,10 @@
 import std::memory::allocator as Allocator;
-import std::fmt as Fmt;
 import std::numeric as Numeric;
 import std::io::memorystream;
-import std;
 import std::debug as Debug;
+import std::fmt as Fmt;
+import std::ascii;
+import std;
 
 let MemStream = std::io::memorystream::MemoryStream;
 

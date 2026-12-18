@@ -1,4 +1,5 @@
 import builtin;
+
 import std::io::stream as Stream;
 import std::io::console as Console;
 import std::memory::allocator as Allocator;
@@ -14,16 +15,23 @@ pub let print = fn (fmt: []u8, T: type) -> *fn (T) -> void {
     };
 };
 
+pub let assertFmt = fn (fmt: []u8, T: type) -> *fn (bool, T) -> void {
+    return fn (cnd: bool, args: T) -> void {
+        if !cnd {
+            if inComptime() {
+                compileError(fmt);
+            }
+            else {
+                let stderr = Io::StdErr();
+                Format::print(fmt, T)(args, stderr);
+                unreachable();
+            }
+        }
+    };
+};
+
 pub let assert = fn (cnd: bool, msg: []u8) -> void {
-    if !cnd {
-        if inComptime() {
-            compileError(msg);
-        }
-        else {
-            Console::error(msg);
-            unreachable();
-        }
-    }
+    assertFmt("Reached assertion failure: %", ([]u8))(cnd, (msg));
 };
 
 let raise = #(@extern) fn (sig: c_int) -> c_int { };

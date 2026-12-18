@@ -1,5 +1,7 @@
 import builtin;
 
+import std::string;
+
 pub let isMutable = fn (T: type) -> bool {
     return switch typeInfo(T) {
         @Struct -> |str| str.mutable,
@@ -58,4 +60,33 @@ pub let makeMutableDoppler = fn (T: type) -> type {
         @Struct -> (@Struct, (true, "", unsafeCast(fields[0..fields.len]), (), info.isTuple)),
         else -> unreachable(),
     });
+};
+
+pub let hasMethod = fn (T: type, name: []u8) -> bool {
+    switch typeInfo(T) {
+        @Union -> { }
+        @Struct -> { }
+        else -> return false;
+    }
+
+    let definitions = switch typeInfo(T) {
+        @Union -> |uni| uni.definitions,
+        @Struct -> |str| str.definitions,
+        else -> []builtin::FieldInfo(),
+    };
+
+    for definitions, |def| {
+        if std::string::equals(def.name, name) and typeInfo(def.valueType).tag == @Function {
+            let firstArg = typeInfo(def.valueType).Function.argTypes[0];
+
+            if firstArg == T or firstArg == makeMutable(T) or (switch typeInfo(firstArg) {
+                @Pointer -> |ptr| ptr.child == T or ptr.child == makeMutable(T),
+                else -> false
+            }) {
+                return true;
+            }
+        }
+    }
+
+    return false;
 };

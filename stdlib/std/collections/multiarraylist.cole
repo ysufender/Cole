@@ -11,7 +11,8 @@ let Res = std::Result;
 let Opt = std::Option;
 
 let ColumnType = fn (E: type) -> type {
-    return mut []mut E;
+    let mutable = std::meta::makeMutable(E);
+    return mut []mutable;
 };
 
 pub let MultiArrayList = fn (T: type) -> type {
@@ -43,6 +44,8 @@ pub let MultiArrayList = fn (T: type) -> type {
 
         let Self = this();
         let Overhead = 32;
+        
+        pub let Child = T;
 
         pub let empty: Self = (default, 0, 0);
 
@@ -62,6 +65,13 @@ pub let MultiArrayList = fn (T: type) -> type {
         };
 
         pub let deinit = fn (self: *mut Self, gpa: Allocator) -> void {
+            if std::meta::hasMethod(T, "deinit") {
+                for 0..self.len, |i| {
+                    let item = self.get(i);
+                    item.&.deinit(gpa);
+                }
+            }
+
             for #(@inline) 0..fields.len, |i| {
                 let fld = fields[i];
 

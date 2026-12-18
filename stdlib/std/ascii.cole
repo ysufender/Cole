@@ -17,3 +17,8 @@ pub let isWhitespace = fn (ch: u8) -> bool {
         ch == ' '
         or (ch >= 9 and ch <= 13);
 };
+
+// @Note Expects ch to be a valid ascii character
+pub let toLower = fn (ch: u8) -> u8 {
+    return ch - 'a' + 'A';
+};

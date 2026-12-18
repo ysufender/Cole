@@ -1,4 +1,6 @@
-// TODO: remove all temp arraylists, use scratch
+// @TODO Allow scoping on arbitrary expressions.
+
+// @TODO: remove all temp arraylists, use scratch
 
 const std = @import("std");
 const common = @import("../core/common.zig");
@@ -1352,6 +1354,7 @@ fn typeExpression(self: *Parser) ExpressionResult {
                     .type = .PointerType,
                     .value = res,
                 });
+                
                 return expr;
             },
         .LBracket => {

@@ -1,4 +1,5 @@
 import std::memory::allocator;
+import std::meta;
 import std;
 
 let Allocator = std::memory::allocator::Allocator;
@@ -28,6 +29,12 @@ pub let Stack = fn (T: type) -> type {
         };
 
         pub let deinit = fn (self: *mut Self, gpa: Allocator) -> void {
+            if std::meta::hasMethod(T, "deinit") {
+                for self.items, |*item| {
+                    item.deinit(gpa);
+                }
+            }
+
             gpa.dealloc(T)(self.items);
             self.capacity = 0;
         };

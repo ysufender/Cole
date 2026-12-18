@@ -42,7 +42,7 @@ pub let DynamicBitSet = fn (Backing: type) -> type {
                         i = i + 1;
                     }
 
-                    return (@Some, (words, capacity));
+                    return (@Some, (words, 0));
                 }
                 else -> { }
             }
@@ -75,7 +75,7 @@ pub let DynamicBitSet = fn (Backing: type) -> type {
                 }
 
                 let word = self.backing.items[wordIndex].&;
-                word = 0;
+                word.* = 0;
             }
 
             let bitOffset =
@@ -84,9 +84,9 @@ pub let DynamicBitSet = fn (Backing: type) -> type {
             let mask: Backing = 1 << bitOffset;
             let word = self.backing.items[wordIndex].&;
 
-            word =
-                if (initial) (word | mask)
-                else (word & ~mask);
+            word.* =
+                if (initial) (word.* | mask)
+                else (word.* & ~mask);
 
             self.bitCount = self.bitCount + 1;
 
@@ -124,9 +124,9 @@ pub let DynamicBitSet = fn (Backing: type) -> type {
             let mask: Backing = 1 << bitOffset;
             let word = self.backing.items[wordIndex].&;
 
-            word =
-                if (value) (word | mask)
-                else (word & ~mask);
+            word.* =
+                if (value) (word.* | mask)
+                else (word.* & ~mask);
 
             return true;
         };
@@ -160,7 +160,7 @@ pub let DynamicBitSet = fn (Backing: type) -> type {
             }
 
             while (self.bitCount < newSize) {
-                if (!self.&.append(gpa, initial)) {
+                if (!self.append(gpa, initial)) {
                     return false;
                 }
             }

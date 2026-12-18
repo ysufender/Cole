@@ -8,6 +8,12 @@ pub let Error = enum {
 
 pub let Result = fn (T: type) -> type { return std::Result(T, Error); };
 
+let failingCreate = fn (ctx: *mut void, size: u32) -> Result(*mut void) { return (@Err, @Undefined); };
+let failingDestroy = fn (ctx: *mut void, ptr: *void) -> void { };
+let failingDealloc = fn (ctx: *mut void, arr: []void) -> void { };
+let failingAlloc = fn (ctx: *mut void, size: u32, byteseach: u32) -> Result([]mut void) { return (@Err,@Undefined); };
+let failingRealloc = fn (ctx: *mut void, arr: []mut void, size: u32, byteseach: u32) -> Result([]mut void) { return (@Err, @Undefined); };
+
 pub let Allocator = struct {
     context: *mut void,
     _create: *fn (*mut void, u32) -> Result(*mut void),
@@ -15,6 +21,8 @@ pub let Allocator = struct {
     _alloc: *fn (*mut void, u32, u32) -> Result([]mut void),
     _dealloc: *fn (*mut void, []void) -> void,
     _realloc: *fn (*mut void, []mut void, u32, u32) -> Result([]mut void),
+
+    pub let Failing = Allocator(default, failingCreate, failingDestroy, failingAlloc, failingDealloc, failingRealloc);
 
     pub let create = #(@generic) fn (T: type) -> *fn (Allocator) -> Result(*mut T) {
         return fn (self: Allocator) -> Result(*mut T) {

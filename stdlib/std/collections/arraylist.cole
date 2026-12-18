@@ -1,5 +1,6 @@
 import std::memory::allocator as Malloc;
 import std::c::memory;
+import std::meta;
 import std;
 
 let Allocator = Malloc::Allocator;
@@ -33,6 +34,12 @@ pub let ArrayList = fn (T: type) -> type {
         };
 
         pub let deinit = fn (self: *mut Self, gpa: Allocator) -> void {
+            if std::meta::hasMethod(T, "deinit") {
+                for self.items, |*item| {
+                    item.deinit(gpa);
+                }
+            }
+
             gpa.dealloc(T)(self.items[0..self.capacity]);
         };
 
