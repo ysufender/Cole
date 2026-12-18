@@ -10,12 +10,12 @@ let pb = fn (b: bool) -> void {
 };
 
 let main = fn (args: [][]u8) -> i32 {
-    let p: *mut i32 = undefined;
-    pb(p == undefined);
+    let p: *mut i32 = default;
+    pb(p == default);
     let x: mut i32 = 3;
     let q: *mut i32 = x.&;
-    pb(q == undefined);
-    let z: i32 = undefined;
+    pb(q == default);
+    let z: i32 = default;
     pi(z);
     return 0;
 };

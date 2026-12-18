@@ -67,7 +67,7 @@ pub let Project = union(enum) {
         return self;
     };
 
-    pub let build = fn (self: Project, target: []u8) -> std::Option([]u8) {
+    pub let build = fn (self: Project, target: []u8, silent: bool = false) -> std::Option([]u8) {
         switch self {
             @Err -> |err| return (@Some, err);
             @Ok -> { }
@@ -87,11 +87,12 @@ pub let Project = union(enum) {
 
         let stdout = std::io::StdOut();
         std::fmt::print("> % steps to build.", (u32))((toBuild.items.len), stdout);
+
         for toBuild.items, |target| {
             let step = ok.steps.&.get(target).Some;
-            let err: mut any = step.prebuild();
+            let err: mut any = step.prebuild(silent);
             if err.tag == @Some { return err; }
-            err = step.build();
+            err = step.build(silent);
             if err.tag == @Some { return err; }
             touch(ok.gpa, step);
         }
@@ -106,7 +107,7 @@ let OkPayload = struct {
     gpa: Allocator,
 
     pub let resolve = fn (self: OkPayload, target: []u8, toBuild: *mut StepList, acc: *mut StepAcc, visited: *mut StepAcc) -> std::Option([]u8) {
-        let step: mut *Build::Step = undefined;
+        let step: mut *Build::Step = default;
         switch self.steps.&.get(target) {
             @Some -> |_step| {
                 if acc.get(target).tag == @Some {
@@ -163,7 +164,7 @@ let isModified = fn (gpa: Allocator, path: []u8) -> bool {
 
     let pathHash = std::hash::hash([]u8, std::hash::FNV1a64)(path);
 
-    let buffer: [64]mut u8 = #(@noComptime) undefined;
+    let buffer: [64]mut u8 = #(@noComptime) default;
     let memstr = MemoryStream::init(buffer[0..64]);
     let stream = memstr.&.ostream();
 
@@ -206,7 +207,7 @@ let touch = fn (gpa: Allocator, step: *Build::Step) -> void {
                 let current = File::getInfo(dep.File);
                 let pathHash = std::hash::hash([]u8, std::hash::FNV1a64)(dep.File);
 
-                let buffer: [64]mut u8 = #(@noComptime) undefined;
+                let buffer: [64]mut u8 = #(@noComptime) default;
                 let memstr = MemoryStream::init(buffer[0..64]);
                 let stream = memstr.&.ostream();
 

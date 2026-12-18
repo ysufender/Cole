@@ -48,7 +48,7 @@ pub let HashMap = fn (K: type, V: type, Hasher: type, MLP: u32) -> type {
         capacity : mut u32,
 
         pub let init = fn (gpa: Allocator) -> Option(mut Self) {
-            let self: mut Self = (undefined, undefined, undefined, 0, 0, 0);
+            let self: mut Self = (default, default, default, 0, 0, 0);
 
             switch Allocator::alloc(K)(gpa, MinCap) {
                 @Ok -> |mem| self.keys = mem;
@@ -175,9 +175,9 @@ pub let HashMap = fn (K: type, V: type, Hasher: type, MLP: u32) -> type {
             let oldValues = self.values;
             let oldMeta   = self.metadata;
 
-            let newKeys: mut []mut K = undefined;
-            let newValues: mut []mut V = undefined;
-            let newMeta: mut []mut Status = undefined;
+            let newKeys: mut []mut K = default;
+            let newValues: mut []mut V = default;
+            let newMeta: mut []mut Status = default;
 
             switch Allocator::alloc(K)(gpa, newCap) {
                 @Ok -> |mem| newKeys = mem;

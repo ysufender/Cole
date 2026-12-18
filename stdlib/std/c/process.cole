@@ -72,9 +72,9 @@ pub let spawn = fn (path: []u8, argv: [][]u8, gpa: Allocator) -> SpawnResult {
         strings[offset + arg.len] = '\0';
         offset = offset + arg.len + 1;
     }
-    cargv[argv.len + 1] = undefined;
+    cargv[argv.len + 1] = default;
 
-    let pipefd: [2]mut c_int = #(@noComptime) undefined;
+    let pipefd: [2]mut c_int = #(@noComptime) default;
     if pipe(pipefd.ptr) == -1 {
         gpa.dealloc([@c]c_char)(cargv);
         gpa.dealloc(c_char)(strings);
@@ -106,7 +106,7 @@ pub let spawn = fn (path: []u8, argv: [][]u8, gpa: Allocator) -> SpawnResult {
 
     _ = close(pipefd[1]);
 
-    let buffer: [4096]mut u8 = #(@noComptime) undefined;
+    let buffer: [4096]mut u8 = #(@noComptime) default;
     let readFailed: mut bool = false;
     let allocFailed: mut bool = false;
 
@@ -179,8 +179,8 @@ pub let Self = fn () -> struct {
     return (_Cole_implicit__executable_path, _Cole_implicit__commandline_args);
 };
 
-let _Cole_implicit__executable_path: mut []u8 = #(@extern) undefined;
-let _Cole_implicit__commandline_args: mut [][]u8 = #(@extern) undefined;
+let _Cole_implicit__executable_path: mut []u8 = #(@extern) default;
+let _Cole_implicit__commandline_args: mut [][]u8 = #(@extern) default;
 
 let pid_t = c_int;
 

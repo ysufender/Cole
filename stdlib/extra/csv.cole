@@ -20,7 +20,7 @@ pub let CSV = fn (T: type) -> type {
         else -> compileError("Only structs are supported."),
     };
 
-    let fields: [info.fields.len]mut builtin::FieldInfo = undefined;
+    let fields: [info.fields.len]mut builtin::FieldInfo = default;
     for 0..fields.len, |idx| {
         let fieldType = info.fields[idx].valueType;
         fields[idx] = (true, info.fields[idx].name, mut []fieldType, false);
@@ -44,7 +44,7 @@ pub let CSV = fn (T: type) -> type {
         capacity: mut u32,
 
         pub let init = fn (allocator: Allocator) -> Self {
-            let self: mut Self = (undefined, allocator, 0, 0);
+            let self: mut Self = (default, allocator, 0, 0);
             return self;
         };
 
@@ -116,7 +116,7 @@ pub let CSV = fn (T: type) -> type {
         let parseRow = fn (gpa: Allocator, line: []mut u8) -> Opt(T) {
             let ms: mut MemStream = MemStream::init(line);
             let in = ms.&.istream();
-            let entry: mut T = undefined;
+            let entry: mut T = default;
 
             for #(@inline) 0..info.fields.len, |i| {
                 let fld = info.fields[i];
@@ -263,7 +263,7 @@ pub let CSV = fn (T: type) -> type {
                 return (@None, ());
             }
 
-            let entry: mut T = undefined;
+            let entry: mut T = default;
             for #(@inline) info.fields, |fld| {
                 field(entry, fld.name) = field(self.inner, fld.name)[index];
             }

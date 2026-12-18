@@ -29,7 +29,7 @@ pub let IFile = struct {
         gpa.dealloc(u8)(path);
 
         return
-            if (res == undefined) (@Err, ())
+            if (res == default) (@Err, ())
             else (@Ok, res);
     };
 };
@@ -39,7 +39,7 @@ pub let stream = fn (self: IFile) -> Stream::Input {
 };
 
 pub let read = fn (handle: *mut void) -> Stream::Input::ReadResult {
-    let ch: mut u8 = undefined;
+    let ch: mut u8 = default;
     if fread(cast(ch.&), 1, 1, cast(handle)) == 1 {
         return
             if (feof(cast(handle)) != 0) (@EOS, ())

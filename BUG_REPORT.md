@@ -150,3 +150,4 @@ Garbled out parts in the generated C files.
 ## $closed -- Comptime Caching Bug, Again -- #67 -- @ysufender --
 ## $closed -- Unreachable Code Path Detection -- #68 -- @ysufender --
 ## $closed -- Comptime Performance Issues -- #70 -- @ysufender --
+## $closed -- Comptime 'this' Error, Again -- #71 -- @ysufender --

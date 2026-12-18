@@ -1298,7 +1298,7 @@ pub const builtins = [_][]const u8 {
     "f32", "void", "comptime_int", "comptime_float",
     "type", "noreturn", "enum_literal", "any",
 
-    "undefined", "compileError",
+    "default", "compileError",
     "bitSizeOf", "unreachable", "typeOf",
     "sizeOf", "cast", "unsafeCast",
     "as", "compileLog", "typeName",

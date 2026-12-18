@@ -1,11 +1,11 @@
 import std::debug;
 
-let default = fn (msg: []u8 = "Hello World", mixed: u32, defaults: i32 = 1) -> void {
+let def = fn (msg: []u8 = "Hello World", mixed: u32, defaults: i32 = 1) -> void {
     std::debug::print("%", ([]u8))((msg));
 };
 
 let main = fn (args: [][]u8) -> i32 {
-    default(_, 1, _);
-    default("Hello", 2, 12);
+    def(_, 1, _);
+    def("Hello", 2, 12);
     return 0;
 };

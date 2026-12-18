@@ -605,8 +605,16 @@ fn typecheckDefer(self: *Typechecker, stmtPtr: defines.StatementPtr) Error!void 
         return Error.DeferOutsideDeferrableScope;
     }
 
-    _ = self.setFlag(.InDefer, true);
-    defer _ = self.setFlag(.InDefer, false);
+    const prevDefer = self.setFlag(.InDefer, true);
+    const prevCovered = self.setFlag(.CoveredAllPaths, false);
+    const prevLoop = self.setFlag(.InLoop, false);
+
+    defer {
+        _ = self.setFlag(.CoveredAllPaths, prevCovered);
+        _ = self.setFlag(.InDefer, prevDefer);
+        _ = self.setFlag(.InLoop, prevLoop);
+    }
+
     try self.typecheckStatement(stmtPtr, comptime Comptime.Folder.Builtin.Type("void"));
 }
 
@@ -614,10 +622,6 @@ fn typecheckLoopControl(self: *Typechecker, _: defines.OpaquePtr) Error!void {
     if (!self.getFlag(.InLoop)) {
         self.report("Loop control statement outside loop body.", .{});
         return Error.LoopControlOutsideLoopScope;
-    }
-    else if (self.getFlag(.InDefer)) {
-        self.report("Defer statements can't have loop control statements.", .{});
-        return Error.DeferOutsideDeferrableScope;
     }
 }
 
@@ -2524,17 +2528,17 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
     if (decl.kind == .Builtin) {
         return if (Comptime.Folder.Builtin.isBuiltinType(decl.type)) comptime Comptime.Folder.Builtin.Type("type")
         else switch (decl.type) {
-            BuiltinIndex("undefined") => blk: {
+            BuiltinIndex("default") => blk: {
                 const expected =
                     if (determineExpected(maybeExpected)) |expected| expected
                     else {
-                        self.report("Unable to resolve the type of undefined value.", .{});
+                        self.report("Unable to resolve the type of default value.", .{});
                         return Error.MissingTypeSpecifier;
                     };
 
                 switch (self.typeTable.get(expected)) {
                     .Function => {
-                        self.report("Can't construct an undefined value of type '{s}'", .{
+                        self.report("Can't construct an default value of type '{s}'", .{
                             try self.typeName(self.arena.allocator(), expected),
                         });
                         return Error.UndefinedPointerType;
@@ -2560,7 +2564,7 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
     const prevScope = self.currentScope;
     const prevInst = self.folder.currentInstantiation;
     const prevDiscovering = self.folder.discoveringScope;
-    if (prevInst == null and self.folder.scopeTypes.contains(decl.scope)) {
+    if (self.folder.scopeTypes.contains(decl.scope)) {
         self.folder.currentInstantiation = decl.scope;
         self.folder.discoveringScope = decl.scope;
     }

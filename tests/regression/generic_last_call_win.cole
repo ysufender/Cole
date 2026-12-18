@@ -16,7 +16,7 @@ let main = fn (args: [][]u8) -> i32 {
     std::debug::print("%", (u32))((a.items[0]));
 
     let b: mut any = B::empty;
-    _ = b.&.append(gpa, undefined);
+    _ = b.&.append(gpa, default);
     std::debug::print("%", (u32))((b.items.len));
 
     return 0;

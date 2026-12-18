@@ -36,7 +36,7 @@ pub let Dir = struct {
             }
 
             let entry = readdir(self.handle);
-            if entry == undefined {
+            if entry == default {
                 self.finish = true;
                 rewinddir(self.handle);
                 return (@None, ());
@@ -72,12 +72,12 @@ pub let Dir = struct {
         let res = opendir(cast(path.ptr));
 
         return
-            if (res == undefined) (@None, ())
+            if (res == default) (@None, ())
             else (@Some, res);
     };
 
     pub let close = fn (self: Dir) -> void {
-        if self.handle == undefined {
+        if self.handle == default {
             return;
         }
 

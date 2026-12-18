@@ -11,9 +11,9 @@ import std::memory::allocator as Allocator;
 
 let FILE = #(@extern, @opaque, 1, @align 1) struct { };
 
-let stdout: mut *mut FILE = #(@extern) undefined;
-let stdin: mut *mut FILE = #(@extern) undefined;
-let stderr: mut *mut FILE = #(@extern) undefined;
+let stdout: mut *mut FILE = #(@extern) default;
+let stdin: mut *mut FILE = #(@extern) default;
+let stderr: mut *mut FILE = #(@extern) default;
 
 pub let StdOut = fn () -> Stream::Output {
     return (
@@ -53,7 +53,7 @@ pub let StdIn = fn () -> Stream::Input {
 };
 
 let noexhaust = fn (stream: *mut void, allocator: Allocator::Allocator) -> Stream::Input::ReadLineResult {
-    return undefined;
+    return default;
 };
 
 let noseek = fn (stream: *mut void, off: u32, base: Stream::Base) -> Stream::Result {

@@ -38,7 +38,7 @@ let main = fn (args: [][]u8) -> i32 {
     let allocator = C::Allocator;
 
     let bytecode = allocator.alloc(u8)(count).Ok;
-    if bytecode.ptr == undefined {
+    if bytecode.ptr == default {
         Console::log("Failed to allocate bytecode.");
         return CompilationError;
     }

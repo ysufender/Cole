@@ -84,6 +84,8 @@ return {
     },
 
     ["control"] = {
+        "control_defer_loop",
+        "control_defer_normal",
         "control_if_chain",
         "control_if_parenthesized",
         "control_if_expr",
@@ -218,6 +220,7 @@ return {
     },
 
     ["regression"] = {
+        "nested_generic_handling",
         "generic_last_call_win",
         "normal_type_def",
         "expr_list_union_ctor",
