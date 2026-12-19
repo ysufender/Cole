@@ -2108,6 +2108,31 @@ pub fn evalField(self: *Folder, extraPtr: defines.OpaquePtr, expr: defines.Expre
 
     const valueToAccessOn = try self.eval(ast.extra[args.at(0)], null);
     const field = self.getValue(try self.eval(ast.extra[args.at(1)], null)).String.str;
+    
+    const valueToAccessOnReal = self.getValue(valueToAccessOn);
+    if (valueToAccessOnReal == .Type) {
+        const typeID = valueToAccessOnReal.Type;
+        const typeInfo = self.typechecker.typeTable.get(typeID);
+        
+        const scope, const baseName = switch (typeInfo) {
+            .Struct => |str| .{ str.scope, str.name },
+            .Union => |str| .{ str.scope, str.name },
+            .Enum => |str| .{ str.scope, str.name },
+            else => return common.debug.ShouldBeImpossible(undefined, @src()),
+        };
+        
+        const definitionScoped = std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{
+            self.typechecker.builder.getInternedString(baseName),
+            field,
+        }) catch return Error.AllocatorFailure;
+        
+        const decl = self.typechecker.symbols.lookup.get(.{
+            .scope = scope,
+            .name = definitionScoped,
+        }) orelse return common.debug.ShouldBeImpossible(undefined, @src());
+        
+        return self.evalDecl(decl, resType);
+    }
 
     return self.evalFieldAccess(resType, valueToAccessOn, field);
 }
@@ -3504,7 +3529,7 @@ fn evalScoping(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Value.
     return self.evalDecl(self.typechecker.symbols.lookup.get(.{
         .scope = scope,
         .name = member,
-    }) orelse return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src()), null);
+    }) orelse return common.debug.ShouldBeImpossible(undefined, @src()), null);
 }
 
 pub fn evalCall(self: *Folder, extraPtr: defines.OpaquePtr, maybeExpected: ?TypeID, expr: defines.ExpressionPtr) Error!Comptime.Value.Ptr {

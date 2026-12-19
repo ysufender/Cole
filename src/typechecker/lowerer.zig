@@ -1934,12 +1934,35 @@ fn builtinCall(
                     try self.typechecker.folder.eval(ast.extra[args.at(1)], null),
                 ).String.str;
             };
-            break :fld try self.typechecker.builder.dot(
-                try self.expression(objExpr, objType),
-                try self.typechecker.builder.internString(name),
-                objType,
-            );
-        },        else => common.debug.NotImplemented(self.typechecker.context.log, @src()),
+            
+            if (objType == comptime Comptime.Folder.Builtin.Type("type")) {
+                const realObj = try self.typechecker.expectType(objExpr);
+                const typeName = switch (self.typechecker.typeTable.get(realObj)) {
+                    .Struct => |str| str.name,
+                    .Union => |str| str.name,
+                    .Enum => |str| str.name,
+                    else => return common.debug.ShouldBeImpossible(undefined, @src()),
+                };
+                
+                const qualifiedName = std.fmt.allocPrint(self.typechecker.builder.allocator, "{s}::{s}", .{
+                    self.typechecker.builder.getInternedString(typeName),
+                    name,
+                }) catch return Error.AllocatorFailure;
+                
+                _ = std.mem.replace(u8, qualifiedName, "::", "__", qualifiedName);
+                
+                break :fld try self.typechecker.builder.identifier(try self.typechecker.builder.internString(qualifiedName), 2, ofType);
+            }
+            else {
+                break :fld try self.typechecker.builder.dot(
+                    try self.expression(objExpr, objType),
+                    try self.typechecker.builder.internString(name),
+                    objType,
+                );
+            }
+        },
+        
+        else => common.debug.NotImplemented(self.typechecker.context.log, @src()),
     };
 }
 

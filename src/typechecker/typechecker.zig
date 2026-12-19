@@ -2177,9 +2177,36 @@ pub fn typecheckFieldBuiltin(self: *Typechecker, extraPtr: defines.OpaquePtr, ex
             },
         };
     };
-
+    
     defer _ = self.setFlag(.FieldAccess, true);
     defer _ = self.setFlag(.ConcreteValue, true);
+    
+    if (from == comptime Comptime.Folder.Builtin.Type("type")) {
+        const fromType = try self.expectType(ast.extra[args.at(0)]);
+        const fromTypeInfo = self.typeTable.get(fromType);
+        const defs, const scope = switch (fromTypeInfo) {
+            .Union => |uni| .{ uni.definitions, uni.scope },
+            .Struct => |uni| .{ uni.definitions, uni.scope },
+            .Enum => |uni| .{ uni.definitions, uni.scope },
+            else => {
+                self.report("Definition access can only be used on scoped types, received '{s}' instead.", .{
+                    try self.typeName(undefined, fromType),
+                });
+                return Error.IllegalSyntax;
+            },
+        };
+        
+        const defIndex = try self.definitionIndex(fromType, try self.builder.internString(field), true);
+        
+        const definition = &defs[defIndex];
+        return self.discoverScopeDef(
+            fromType,
+            definition,
+            scope,
+            exprPtr,
+        );
+    }
+    
     return self.typecheckFieldAccess(from, field, null, exprPtr);
 }
 
@@ -2758,12 +2785,13 @@ fn nameMemberFunction(self: *Typechecker, decl: *const Resolver.Declaration, nam
     const memberName = tokens.get(decl.token).lexeme(self.context, self.currentFile);
     const full = std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{ ownerName, memberName })
         catch return Error.AllocatorFailure;
+        
     try self.builder.modifyInternedString(name, full);
 }
 
 pub fn typecheckFieldAccess(self: *Typechecker, on: TypeID, field: []const u8, parent: ?TypeID, expr: defines.ExpressionPtr) Error!TypeID {
-    const objectType = self.typeTable.get(on);
-
+    const objectType = self.typeTable.get(on); 
+    
     switch (objectType) {
         .Pointer => |ptr| if (ptr.size == .Slice) {
             if (std.mem.eql(u8, field, "len")) {

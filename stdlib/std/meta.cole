@@ -72,6 +72,7 @@ pub let hasMethod = fn (T: type, name: []u8) -> bool {
     let definitions = switch typeInfo(T) {
         @Union -> |uni| uni.definitions,
         @Struct -> |str| str.definitions,
+        @Enum -> |enm| enm.definitions,
         else -> []builtin::FieldInfo(),
     };
 
@@ -89,4 +90,30 @@ pub let hasMethod = fn (T: type, name: []u8) -> bool {
     }
 
     return false;
+};
+
+pub let definitionIndex = fn (T: type, def: []u8) -> comptime_int {
+    switch typeInfo(T) {
+        @Enum -> {}
+        @Struct -> {}
+        @Union -> {}
+        else -> compileError("Attempt to call 'definitionIndex' on non-scoped type.");
+    }
+    
+    let definitions = switch typeInfo(T) {
+        @Union -> |uni| uni.definitions,
+        @Struct -> |str| str.definitions,
+        @Enum -> |enm| enm.definitions,
+        else -> []builtin::FieldInfo(),
+    };
+    
+    for 0..definitions.len, |idx| {
+        let def = definitions[idx];
+        
+        if std::string::equals(def.name, def) {
+            return idx;
+        }
+    }
+    
+    compileError("Given definition does not exist in given type.");
 };

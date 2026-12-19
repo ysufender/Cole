@@ -6,6 +6,42 @@ let Allocator = allocator_module::Allocator;
 let ArrayList = arraylist_module::ArrayList;
 let Opt       = std::Option;
 
+pub let StaticBitSet = fn (Backing: type) -> type {
+    return struct {
+        let Self = this();
+        
+        let BackingBitSize = bitSizeof(Backing);
+        
+        mask: Backing,
+        
+        pub let init = fn (initial: bool) -> mut Self {
+            return if (initial) (~0) else (0);
+        };
+        
+        pub let set = fn (self: *mut Self, index: u8) -> void {
+            self.mask = self.mask | (1 << index);
+        };
+        
+        pub let unset = fn (self: *mut Self, index: u8) -> void {
+            self.mask = self.mask & ~(1 << index);
+        };
+        
+        pub let get = fn (self: *mut Self, index: u8) -> bool {
+            return ((self.mask >> index) & 1) == 1;
+        };
+        
+        pub let clear = fn (self: *mut Self) -> Backing {
+            defer self.backing = 0;
+            return self.backing;
+        };
+        
+        pub let fill = fn (self: *mut Self) -> Backing {
+            defer self.backing = ~0;
+            return self.backing;
+        };
+    };
+};
+
 pub let DynamicBitSet = fn (Backing: type) -> type {
     return struct {
         let Self = this();
@@ -178,6 +214,3 @@ pub let DynamicBitSet = fn (Backing: type) -> type {
         };
     };
 };
-
-pub let BitSet = DynamicBitSet;
-
