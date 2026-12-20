@@ -1,3 +1,27 @@
+## $open -- Definition Ordering Causing Undefined Symbols -- #72 --
+
+As the title says, the change in parser.zig on how the definitions are registered
+during parsing (ReverseStackArray vs StaticStack) causes comptime generated functions (sometimes)
+to be missing from the final generated SSA file.
+
+### Reproduction --
+
+Fetch <a href="https://codeberg.org/ysufender/Jenk.git">Jenk</a> and try to compile the build script.
+
+### Expected --
+
+Successful compilation.
+
+### Received --
+
+<pre><code>
+error: tcc: error: unresolved reference to 'extra__build__project__StepMap__cmpKey'
+error: tcc: error: unresolved reference to 'extra__build__project__StepMap__hashKey'
+error: BACKEND: Failed to link sources.
+
+error: Compiler exited with code 226 <BackendError>
+</code></pre>
+
 ## $open -- Panic Handlers -- #69 -- @ysufender --
 
 Builds are missing panic handlers, including the unreachable calls.

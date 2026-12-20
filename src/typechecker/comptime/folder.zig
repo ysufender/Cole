@@ -1218,6 +1218,10 @@ pub fn evalDecl(self: *Folder, declPtr: defines.DeclPtr, maybeExpected: ?TypeID)
 
             switch (self.typechecker.typeTable.get(expected)) {
                 .Pointer => if (!self.getFlag(.InComptimeCall)) {
+                    if (self.typechecker.getFlag(.AttemptingEval)) {
+                        return Error.EarlyEval;
+                    }
+
                     self.report("Comptime evaluation of variable of type '{s}' is not possible.", .{
                         try self.typechecker.typeName(self.arena.allocator(), expected),
                     });
@@ -2110,29 +2114,13 @@ pub fn evalField(self: *Folder, extraPtr: defines.OpaquePtr, expr: defines.Expre
     const field = self.getValue(try self.eval(ast.extra[args.at(1)], null)).String.str;
     
     const valueToAccessOnReal = self.getValue(valueToAccessOn);
+
     if (valueToAccessOnReal == .Type) {
-        const typeID = valueToAccessOnReal.Type;
-        const typeInfo = self.typechecker.typeTable.get(typeID);
-        
-        const scope, const baseName = switch (typeInfo) {
-            .Struct => |str| .{ str.scope, str.name },
-            .Union => |str| .{ str.scope, str.name },
-            .Enum => |str| .{ str.scope, str.name },
-            else => return common.debug.ShouldBeImpossible(undefined, @src()),
-        };
-        
-        const definitionScoped =
-            if (std.mem.startsWith(u8, field, self.typechecker.builder.getInternedString(baseName))) field
-            else std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{
-                self.typechecker.builder.getInternedString(baseName),
-                field,
-            }) catch return Error.AllocatorFailure;
-        
-        const decl = self.typechecker.symbols.lookup.get(.{
-            .scope = scope,
-            .name = definitionScoped,
+        const decl = self.typechecker.symbols.tryGetDecl(.{
+            .file = self.typechecker.currentFile,
+            .expr = expr,
         }) orelse return common.debug.ShouldBeImpossible(undefined, @src());
-        
+
         return self.evalDecl(decl, resType);
     }
 
@@ -3490,10 +3478,12 @@ fn evalScoping(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Value.
     _ = try self.typechecker.typecheckScoping(expr);
     const res = self.getValue(try self.expectType(ast.extra[extraPtr])).Type;
 
-    const isAnon = self.typechecker.builder.getInternedString(
+    const name = self.typechecker.builder.getInternedString(
         self.typechecker.typenameMap.get(res)
             orelse return common.debug.ShouldBeImpossible(undefined, @src()),
-    )[0] == '$';
+    );
+
+    const isAnon = name[0] == '$' or std.mem.startsWith(u8, name, "__anon_");
 
     const member =
         if (isAnon) tokens.get(ast.extra[extraPtr + 1]).lexeme(self.typechecker.context, ast.tokens)

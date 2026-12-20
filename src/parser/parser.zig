@@ -1087,7 +1087,7 @@ fn structDefinition(self: *Parser) ExpressionResult {
     // Check unionDefinition for details.
     // TODO: Fix this. Maybe two loops using scratch would be better...
     var fieldList = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
-    var definitions = collections.ReverseStackArray(defines.OpaquePtr, defines.subscopeMax).init();
+    var definitions = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
 
     while (!self.check(.RBrace)) {
         switch (self.tokens.items(.type)[self.peek()]) {
@@ -1096,7 +1096,7 @@ fn structDefinition(self: *Parser) ExpressionResult {
                 switch (self.tokens.items(.type)[self.peek()]) {
                     .Let => {
                         _ = self.advance();
-                        try definitions.append(try self.variable(true));
+                        try definitions.push(try self.variable(true));
                     },
                     else => {
                         _ = self.advance();
@@ -1107,7 +1107,7 @@ fn structDefinition(self: *Parser) ExpressionResult {
             },
             .Let => {
                 _ = self.advance();
-                try definitions.append(try self.variable(false));
+                try definitions.push(try self.variable(false));
             },
             .Identifier => {
                 try fieldList.push(try self.variableSignature(false, true, true));
@@ -1147,7 +1147,7 @@ fn enumDefinition(self: *Parser) ExpressionResult {
     // Check unionDefinition for details.
     // TODO: Fix this.
     var variablesTmp = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
-    var definitions = collections.ReverseStackArray(defines.OpaquePtr, defines.subscopeMax).init();
+    var definitions = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
 
     while (!self.check(.RBrace)) {
         switch (self.tokens.items(.type)[self.peek()]) {
@@ -1156,7 +1156,7 @@ fn enumDefinition(self: *Parser) ExpressionResult {
                 switch (self.tokens.items(.type)[self.peek()]) {
                     .Let => {
                         _ = self.advance();
-                        try definitions.append(try self.variable(true));
+                        try definitions.push(try self.variable(true));
                     },
                     else => {
                         _ = self.advance();
@@ -1167,7 +1167,7 @@ fn enumDefinition(self: *Parser) ExpressionResult {
             },
             .Let => {
                 _ = self.advance();
-                try definitions.append(try self.variable(false));
+                try definitions.push(try self.variable(false));
             },
             .Identifier => {
                 const start: u32 = @intCast(self.extra.items.len);
@@ -1238,7 +1238,7 @@ fn unionDefinition(self: *Parser) ExpressionResult {
     // Fixed buffer for temporary fix.
     // @TODO: fix this
     var variablesTmp = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
-    var definitions = collections.ReverseStackArray(defines.OpaquePtr, defines.subscopeMax).init();
+    var definitions = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
 
     while (!self.check(.RBrace)) {
         switch (self.tokens.items(.type)[self.peek()]) {
@@ -1247,7 +1247,7 @@ fn unionDefinition(self: *Parser) ExpressionResult {
                 switch (self.tokens.items(.type)[self.peek()]) {
                     .Let => {
                         _ = self.advance();
-                        try definitions.append(try self.variable(true));
+                        try definitions.push(try self.variable(true));
                     },
                     else => {
                         self.report("Expected a definition after 'pub' specifier.", .{});
@@ -1257,7 +1257,7 @@ fn unionDefinition(self: *Parser) ExpressionResult {
             },
             .Let => {
                 _ = self.advance();
-                try definitions.append(try self.variable(false));
+                try definitions.push(try self.variable(false));
             },
             .Identifier => {
                 try variablesTmp.push(try self.variableSignature(true, true, false));

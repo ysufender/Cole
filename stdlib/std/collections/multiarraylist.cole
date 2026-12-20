@@ -18,7 +18,9 @@ let ColumnType = fn (E: type) -> type {
 pub let MultiArrayList = fn (T: type) -> type {
     let fields = switch typeInfo(T) {
         @Struct -> |info| info.fields,
-        @Union -> |info| if (info.isTagged) info.fields else compileError("MultiArrayList only supports tagged unions."),
+        @Union -> |info|
+            if (info.isTagged) info.fields
+            else compileError("MultiArrayList only supports tagged unions."),
         else -> compileError("MultiArrayList only supports structs and unions."),
     };
 

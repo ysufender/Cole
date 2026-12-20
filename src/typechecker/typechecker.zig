@@ -1824,14 +1824,7 @@ pub fn discoverScopeDef(
         });
         return Error.AccessSpecifierMismatch;
     }
-
-    if (
-        member.valueType != (comptime Comptime.Folder.Builtin.Type("__incomplete"))
-        and self.folder.getFlag(.InComptimeCall)
-    ) {
-        return member.valueType;
-    }
-
+    
     const decl = self.symbols.lookup.get(.{
         .scope = scope,
         .name = self.builder.getInternedString(member.name),
@@ -1841,6 +1834,13 @@ pub fn discoverScopeDef(
         .file = self.currentFile,
         .expr = expr,
     }, 0), decl) catch return Error.AllocatorFailure;
+
+    if (
+        member.valueType != (comptime Comptime.Folder.Builtin.Type("__incomplete"))
+        and self.folder.getFlag(.InComptimeCall)
+    ) {
+        return member.valueType;
+    }
 
     const prevs = self.currentScope;
     self.currentScope = scope;
@@ -4560,7 +4560,10 @@ pub fn tryGetDefinitionIndex(self: *Typechecker, from: TypeID, memberNamePtr: de
             return Error.IllegalSyntax;
         },
     });
-    const isAnon = baseName[0] == '$';
+
+    const isAnon =
+        baseName[0] == '$'
+        or std.mem.startsWith(u8, baseName, "__anon_");
 
     const member =
         if (isAnon) member: {
