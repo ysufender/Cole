@@ -2121,10 +2121,12 @@ pub fn evalField(self: *Folder, extraPtr: defines.OpaquePtr, expr: defines.Expre
             else => return common.debug.ShouldBeImpossible(undefined, @src()),
         };
         
-        const definitionScoped = std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{
-            self.typechecker.builder.getInternedString(baseName),
-            field,
-        }) catch return Error.AllocatorFailure;
+        const definitionScoped =
+            if (std.mem.startsWith(u8, field, self.typechecker.builder.getInternedString(baseName))) field
+            else std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{
+                self.typechecker.builder.getInternedString(baseName),
+                field,
+            }) catch return Error.AllocatorFailure;
         
         const decl = self.typechecker.symbols.lookup.get(.{
             .scope = scope,

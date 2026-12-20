@@ -2184,10 +2184,10 @@ pub fn typecheckFieldBuiltin(self: *Typechecker, extraPtr: defines.OpaquePtr, ex
     if (from == comptime Comptime.Folder.Builtin.Type("type")) {
         const fromType = try self.expectType(ast.extra[args.at(0)]);
         const fromTypeInfo = self.typeTable.get(fromType);
-        const defs, const scope = switch (fromTypeInfo) {
-            .Union => |uni| .{ uni.definitions, uni.scope },
-            .Struct => |uni| .{ uni.definitions, uni.scope },
-            .Enum => |uni| .{ uni.definitions, uni.scope },
+        const name, const defs, const scope = switch (fromTypeInfo) {
+            .Union => |uni| .{ uni.name, uni.definitions, uni.scope },
+            .Struct => |uni| .{ uni.name, uni.definitions, uni.scope },
+            .Enum => |uni| .{ uni.name, uni.definitions, uni.scope },
             else => {
                 self.report("Definition access can only be used on scoped types, received '{s}' instead.", .{
                     try self.typeName(undefined, fromType),
@@ -2196,7 +2196,7 @@ pub fn typecheckFieldBuiltin(self: *Typechecker, extraPtr: defines.OpaquePtr, ex
             },
         };
         
-        const defIndex = try self.definitionIndex(fromType, try self.builder.internString(field), true);
+        const defIndex = try self.definitionIndex(fromType, try self.builder.internString(field), !std.mem.startsWith(u8, field, self.builder.getInternedString(name)));
         
         const definition = &defs[defIndex];
         return self.discoverScopeDef(

@@ -10,7 +10,7 @@ pub let StaticBitSet = fn (Backing: type) -> type {
     return struct {
         let Self = this();
         
-        let BackingBitSize = bitSizeof(Backing);
+        let BackingBitSize = bitSizeOf(Backing);
         
         mask: Backing,
         

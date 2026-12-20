@@ -45,8 +45,8 @@ pub let ColeInfo: struct {
 } = (
     "Cole",
     "A statically typed, ahead of time compiled language with powerful metaprogramming.",
-    "0.5.0",
-    0, 5, 0,
+    "0.5.1",
+    0, 5, 1,
     (
         "casimirknight <deep3700@outlook.com>",
         "Yusuf Ender Osmanoğlu <yusufenderosmanoglu@gmail.com>",

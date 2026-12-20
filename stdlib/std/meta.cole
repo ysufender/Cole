@@ -92,7 +92,7 @@ pub let hasMethod = fn (T: type, name: []u8) -> bool {
     return false;
 };
 
-pub let definitionIndex = fn (T: type, def: []u8) -> comptime_int {
+pub let definitionIndex = fn (T: type, name: []u8) -> comptime_int {
     switch typeInfo(T) {
         @Enum -> {}
         @Struct -> {}
@@ -107,13 +107,27 @@ pub let definitionIndex = fn (T: type, def: []u8) -> comptime_int {
         else -> []builtin::FieldInfo(),
     };
     
+    let baseName = switch typeInfo(T) {
+        @Union -> |uni| uni.name,
+        @Struct -> |str| str.name,
+        @Enum -> |enm| enm.name,
+        else -> "",
+    };
+    
+    let arr: [baseName.len + 2 + name.len]mut u8 = default;
+    for 0..baseName.len, |idx| { arr[idx] = baseName[idx]; }
+    for 0.."::".len, |idx| { arr[baseName.len + idx] = "::"[idx]; }
+    for 0..name.len, |idx| { arr[baseName.len + 2 + idx] = name[idx]; }
+    
+    let realName = arr[0..baseName.len + 2 + name.len];
+    
     for 0..definitions.len, |idx| {
         let def = definitions[idx];
         
-        if std::string::equals(def.name, def) {
+        if std::string::equals(def.name, realName) {
             return idx;
         }
     }
-    
+
     compileError("Given definition does not exist in given type.");
 };

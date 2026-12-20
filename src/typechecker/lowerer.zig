@@ -1944,12 +1944,16 @@ fn builtinCall(
                     else => return common.debug.ShouldBeImpossible(undefined, @src()),
                 };
                 
-                const qualifiedName = std.fmt.allocPrint(self.typechecker.builder.allocator, "{s}::{s}", .{
-                    self.typechecker.builder.getInternedString(typeName),
-                    name,
-                }) catch return Error.AllocatorFailure;
-                
-                _ = std.mem.replace(u8, qualifiedName, "::", "__", qualifiedName);
+                const qualifiedName =
+                    if (std.mem.startsWith(u8, name, self.typechecker.builder.getInternedString(typeName))) name
+                    else qualifiedName: {
+                         const qnam = std.fmt.allocPrint(self.typechecker.builder.allocator, "{s}::{s}", .{
+                            self.typechecker.builder.getInternedString(typeName),
+                            name,
+                        }) catch return Error.AllocatorFailure;
+                        _ = std.mem.replace(u8, qnam, "::", "__", qnam);
+                        break :qualifiedName qnam;
+                    };
                 
                 break :fld try self.typechecker.builder.identifier(try self.typechecker.builder.internString(qualifiedName), 2, ofType);
             }
