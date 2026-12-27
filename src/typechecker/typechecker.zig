@@ -519,6 +519,9 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
 
                     const funcPtr = self.folder.evalDecl(rres, def.valueType) catch continue;
                     const func = &self.folder.memory.items[funcPtr].Function;
+                    if (!std.mem.startsWith(u8, self.builder.getInternedString(func.name), "__")) {
+                        continue;
+                    }
                     try self.builder.modifyInternedString(func.name, self.builder.getInternedString(def.name));
                     func.name = def.name;
 
