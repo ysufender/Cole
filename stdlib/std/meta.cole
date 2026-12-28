@@ -36,6 +36,10 @@ pub let makeMutable = fn (T: type) -> type {
     return if (isMutable(T)) T else mut T;
 };
 
+pub let makePointer = fn (T: type, mutable: bool) -> type {
+    return if (mutable) makePointer(makeMutable(T), false) else *T;
+};
+
 pub let makeMutableDoppler = fn (T: type) -> type {
     let info = switch typeInfo(T) {
         @Struct -> |inf| inf,
