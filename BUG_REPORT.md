@@ -1,3 +1,32 @@
+## $open -- Dependant Return Type Evaluationg Bug -- #73 -- @ysufender --
+
+Invalid expressio pointer usage causes undefined behaviour when evaluating
+dependant retun types.
+
+### Reproduction --
+
+Execute the <a href="https://codeberg.org/ysufender/Jenk.git">Jenk</a> build script.
+
+### Expected --
+
+Successful compilation.
+
+### Received --
+
+<pre><code>
+error: COMPTIME FOLDER: Unable to resolve identifier 'std'.
+error: .... In /home/mkdude/proj/Jenk/src/core/entity.cole 10:8
+error: import std;
+error:&emsp;&emsp;^^^
+error: ........ Required from '/home/mkdude/proj/Jenk/test/main.cole 9:9'
+error:&emsp; let tree = Entity::Tree::init(std::c::Allocator, 126);
+error:&emsp;&emsp; ^^^^
+error: ........ Required from '/home/mkdude/proj/Jenk/test/main.cole 8:5'
+error: let main = fn (args: [][]u8) -> i32 {
+error:&emsp; ^^^^
+error: Compiler exited with code 48 <MissingIdentifier>
+</code></pre>
+
 ## $open -- Panic Handlers -- #69 -- @ysufender --
 
 Builds are missing panic handlers, including the unreachable calls.
