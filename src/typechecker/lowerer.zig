@@ -38,24 +38,22 @@ pub fn init(typechecker: *Typechecker) Error!Lowerer {
 }
 
 pub fn topLevelDeclaration(self: *Lowerer, ptr: defines.DeclPtr, decl: *const Declaration) Error!void {
-    const status = self.typechecker.declCache.get(ptr)
-        orelse return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
+    const status = self.typechecker.declCache.get(ptr) orelse return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
 
     assert(status.status == .Checked);
 
     const typeID = status.result;
     const typeInfo = self.typechecker.typeTable.get(typeID);
     switch (typeInfo) {
-        .Function => { },
+        .Function => {},
         .Type => {
-            const typeDefPtr = self.typechecker.folder.expectType(decl.node)
-                catch return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
+            const typeDefPtr = self.typechecker.folder.expectType(decl.node) catch return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
             const typeDef = self.typechecker.folder.getValue(typeDefPtr).Type;
             const info = self.typechecker.typeTable.get(typeDef);
             if (info == .Union and info.Union.isTagged) {
                 _ = try self.typechecker.builder.typeDef(info.Union.tag);
             }
-           _ = try self.typechecker.builder.typeDef(typeDef);
+            _ = try self.typechecker.builder.typeDef(typeDef);
         },
         else => {
             const node = try self.expression(decl.node, typeID);
@@ -76,20 +74,24 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
     const ofType = self.typechecker.typeTable.get(ofTypePtr);
     return self.typechecker.builder.addConstant(switch (value) {
         .Int => |val| switch (ofType) {
-            .Integer, .ComptimeInt, => switch (try self.typechecker.sizeOf(ofTypePtr)) {
-                64 => .{ .Integer = .{
-                    .c_long = @intCast(val), // @Beware may cause problems on Windows
-                }},
+            .Integer,
+            .ComptimeInt,
+            => switch (try self.typechecker.sizeOf(ofTypePtr)) {
+                64 => .{
+                    .Integer = .{
+                        .c_long = @intCast(val), // @Beware may cause problems on Windows
+                    },
+                },
                 32 => .{ .Integer = if (ofType.Integer.signed) .{
                     .i32 = @intCast(val),
                 } else .{
                     .u32 = @truncate(@as(u64, @bitCast(val))),
-                }},
+                } },
                 8 => .{ .Integer = if (ofType.Integer.signed) .{
                     .i8 = @intCast(val),
                 } else .{
                     .u8 = @truncate(@as(u64, @bitCast(val))),
-                }},
+                } },
                 1 => .{ .Integer = .{
                     .u8 = @intFromBool(ofType.Bool),
                 } },
@@ -142,8 +144,7 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
         },
         .Undefined => |valueType| .{ .Undefined = valueType },
         .Struct => |str| @"struct": {
-            const fieldConsts = self.typechecker.builder.allocator.alloc(JIR.Constant.Ptr, str.Fields.len())
-                catch return Error.AllocatorFailure;
+            const fieldConsts = self.typechecker.builder.allocator.alloc(JIR.Constant.Ptr, str.Fields.len()) catch return Error.AllocatorFailure;
             for (str.Fields.start..str.Fields.end, 0..) |fieldPtr, i| {
                 fieldConsts[i] = try self.addConstant(@intCast(fieldPtr), ofType.Struct.fields[i].valueType);
             }
@@ -159,7 +160,7 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
                     .start = @intCast(start),
                     .end = @intCast(self.typechecker.builder.constants.len),
                 },
-            }};
+            } };
         },
         .Enum => |valu| blk: {
             const cval = try self.typechecker.builder.addConstant(.{
@@ -190,7 +191,7 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
                     .start = @intCast(start),
                     .end = @intCast(self.typechecker.builder.constants.len),
                 },
-            }};
+            } };
         },
         .String => |string| .{
             .String = .{
@@ -205,8 +206,7 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
                 else => return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src()),
             };
 
-            const elemConsts = self.typechecker.builder.allocator.alloc(JIR.Constant.Ptr, slice.Size)
-                catch return Error.AllocatorFailure;
+            const elemConsts = self.typechecker.builder.allocator.alloc(JIR.Constant.Ptr, slice.Size) catch return Error.AllocatorFailure;
             for (0..slice.Size) |index| {
                 elemConsts[index] = try self.addConstant(slice.at(@intCast(index)), child);
             }
@@ -223,7 +223,7 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
                         .start = @intCast(start),
                         .end = @intCast(start + slice.Size),
                     },
-                }},
+                } },
                 .Pointer => |pointer| slicePtr: {
                     const arrayType = try self.typechecker.registerType(.{
                         .Array = .{
@@ -278,8 +278,10 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
             return Error.ExistentialDilemma;
         },
 
-        .Bool => |boolValue| .{ .Integer = .{ .u8 = if (boolValue) 1 else 0 }, },
-        .Void => .{ .Void = { } },
+        .Bool => |boolValue| .{
+            .Integer = .{ .u8 = if (boolValue) 1 else 0 },
+        },
+        .Void => .{ .Void = {} },
 
         .Function => |func| fnc: {
             try self.typechecker.queueFunction(func);
@@ -332,11 +334,10 @@ fn unwindDefers(self: *Lowerer, targetDepth: u32) Error![]const JIR.Ptr {
     var count: usize = 0;
 
     while (countScopes.index > targetDepth) {
-        const deferCount = countScopes.pop()
-            orelse return common.debug.ShouldBeImpossible(
-                self.typechecker.context.log,
-                @src(),
-            );
+        const deferCount = countScopes.pop() orelse return common.debug.ShouldBeImpossible(
+            self.typechecker.context.log,
+            @src(),
+        );
 
         count += @as(usize, deferCount);
     }
@@ -352,18 +353,16 @@ fn unwindDefers(self: *Lowerer, targetDepth: u32) Error![]const JIR.Ptr {
     var index: usize = 0;
 
     while (tmpScopes.index > targetDepth) {
-        const deferCount = tmpScopes.pop()
-            orelse return common.debug.ShouldBeImpossible(
+        const deferCount = tmpScopes.pop() orelse return common.debug.ShouldBeImpossible(
+            self.typechecker.context.log,
+            @src(),
+        );
+
+        for (0..deferCount) |_| {
+            const stmtPtr = tmpDefers.pop() orelse return common.debug.ShouldBeImpossible(
                 self.typechecker.context.log,
                 @src(),
             );
-
-        for (0..deferCount) |_| {
-            const stmtPtr = tmpDefers.pop()
-                orelse return common.debug.ShouldBeImpossible(
-                    self.typechecker.context.log,
-                    @src(),
-                );
 
             result[index] = try self.statement(stmtPtr);
             index += 1;
@@ -379,9 +378,7 @@ pub fn statement(self: *Lowerer, statementPtr: defines.StatementPtr) Error!JIR.P
     const stmt = ast.statements.get(statementPtr);
     const node: JIR.Ptr = switch (stmt.type) {
         .Block => try self.block(stmt.value),
-        .Expression =>
-            if (ast.expressions.items(.type)[stmt.value] == .Assignment) try self.assignment(ast.expressions.items(.value)[stmt.value])
-            else try self.call(true, stmt.value, ast.expressions.get(stmt.value).value, try self.typechecker.typecheckExpression(stmt.value, null)),
+        .Expression => if (ast.expressions.items(.type)[stmt.value] == .Assignment) try self.assignment(ast.expressions.items(.value)[stmt.value]) else try self.call(true, stmt.value, ast.expressions.get(stmt.value).value, try self.typechecker.typecheckExpression(stmt.value, null)),
         .Conditional => try self.conditional(stmt.value, ast),
         .While => try self.loop(.While, stmt.value, ast),
         .Return => try self.@"return"(stmt.value),
@@ -411,8 +408,7 @@ fn @"switch"(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
     const maybeComptimeEnumOrUnionPtr = self.typechecker.folder.attemptEval(ast.extra[extraPtr], enumOrUnionType);
 
     const maybeComptimeEnumOrUnion =
-        if (maybeComptimeEnumOrUnionPtr) |ptr| self.typechecker.folder.getValue(ptr)
-        else null;
+        if (maybeComptimeEnumOrUnionPtr) |ptr| self.typechecker.folder.getValue(ptr) else null;
 
     var cachedDef: ?JIR.Ptr = null;
     var enumOrUnion = enumOrUnionExpr;
@@ -437,9 +433,7 @@ fn @"switch"(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
     };
 
     var ops =
-        if (maybeComptimeEnumOrUnion) |_| @constCast(&.{})
-        else self.typechecker.arena.allocator().alloc(JIR.Ptr, @divFloor(caseRange.len(), 4) + 2)
-            catch return Error.AllocatorFailure;
+        if (maybeComptimeEnumOrUnion) |_| @constCast(&.{}) else self.typechecker.arena.allocator().alloc(JIR.Ptr, @divFloor(caseRange.len(), 4) + 2) catch return Error.AllocatorFailure;
     var ptrs = ops[@min(1, ops.len)..];
     if (cachedDef) |def| ops[0] = def;
 
@@ -453,8 +447,7 @@ fn @"switch"(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
             if (maybeComptimeEnumOrUnion) |_| {
                 const body = try self.statement(bodyPtr);
                 return body;
-            }
-            else {
+            } else {
                 const body = try self.statement(bodyPtr);
                 ptrs[@divFloor(idx, 4)] = body;
                 continue;
@@ -471,8 +464,7 @@ fn @"switch"(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
                 const tagFieldName = try self.typechecker.builder.internString("tag");
                 const tagField = try self.typechecker.builder.dot(enumOrUnion, tagFieldName, enumOrUnionType);
                 break :res try self.typechecker.builder.notEqual(tagField, case);
-            }
-            else try self.typechecker.builder.notEqual(enumOrUnion, case);
+            } else try self.typechecker.builder.notEqual(enumOrUnion, case);
 
         const caseJump = try self.typechecker.builder.cjump(caseEnd, cnd);
 
@@ -493,21 +485,17 @@ fn @"switch"(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
 
                 if (maybeComptimeEnumOrUnion) |val| {
                     switch (val) {
-                        .Union => |uni|
-                            if (uni.Tag == caseValue) {
-                                self.typechecker.folder.declCache.put(self.typechecker.folder.arena.allocator(), (@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey(), uni.Value)
-                                    catch return Error.AllocatorFailure;
-                                defer _ = self.typechecker.folder.declCache.remove((@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey());
-                                return try self.statement(bodyPtr);
-                            },
+                        .Union => |uni| if (uni.Tag == caseValue) {
+                            self.typechecker.folder.declCache.put(self.typechecker.folder.arena.allocator(), (@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey(), uni.Value) catch return Error.AllocatorFailure;
+                            defer _ = self.typechecker.folder.declCache.remove((@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey());
+                            return try self.statement(bodyPtr);
+                        },
 
-                        .Enum => |enm|
-                            if (enm.Value == caseValue) {
-                                self.typechecker.folder.declCache.put(self.typechecker.folder.arena.allocator(), (@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey(), maybeComptimeEnumOrUnionPtr.?)
-                                    catch return Error.AllocatorFailure;
-                                defer _ = self.typechecker.folder.declCache.remove((@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey());
-                                return try self.statement(bodyPtr);
-                            },
+                        .Enum => |enm| if (enm.Value == caseValue) {
+                            self.typechecker.folder.declCache.put(self.typechecker.folder.arena.allocator(), (@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey(), maybeComptimeEnumOrUnionPtr.?) catch return Error.AllocatorFailure;
+                            defer _ = self.typechecker.folder.declCache.remove((@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey());
+                            return try self.statement(bodyPtr);
+                        },
 
                         else => return common.debug.ShouldBeImpossible(undefined, @src()),
                     }
@@ -527,7 +515,8 @@ fn @"switch"(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
                 const caseEndLbl = try self.typechecker.builder.label(caseEnd);
 
                 break :res try self.typechecker.builder.scope(
-                    try self.typechecker.folder.generateRandomName(.Case), &.{
+                    try self.typechecker.folder.generateRandomName(.Case),
+                    &.{
                         caseJump,
                         capture,
                         body,
@@ -535,8 +524,7 @@ fn @"switch"(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
                         caseEndLbl,
                     },
                 );
-            }
-            else {
+            } else {
                 if (maybeComptimeEnumOrUnion) |val| {
                     switch (val) {
                         .Union => |uni| if (uni.Tag == caseValue) return try self.statement(bodyPtr),
@@ -550,7 +538,8 @@ fn @"switch"(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
                 const caseEndLbl = try self.typechecker.builder.label(caseEnd);
 
                 break :res try self.typechecker.builder.scope(
-                    try self.typechecker.folder.generateRandomName(.Case), &.{
+                    try self.typechecker.folder.generateRandomName(.Case),
+                    &.{
                         caseJump,
                         body,
                         try self.typechecker.builder.jump(switchEnd),
@@ -634,8 +623,7 @@ fn variableDef(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
         decl.topLevel,
         typeID,
         decl.name,
-        if (maybeConstant) |i| self.typechecker.folder.getValue(i) == .Undefined
-        else false,
+        if (maybeConstant) |i| self.typechecker.folder.getValue(i) == .Undefined else false,
         node,
         decl.node,
     );
@@ -691,14 +679,7 @@ fn rangeForLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser.
 
     const captureExpr = ast.extra[extraPtr + 3];
     const rangeStartType = try self.typechecker.typecheckExpression(ast.extra[extraPtr + 2], null);
-    const rangeStart = try self.typechecker.builder.variableDef(
-        false,
-        rangeStartType,
-        rangeStartName,
-        false,
-        range.start,
-        null
-    );
+    const rangeStart = try self.typechecker.builder.variableDef(false, rangeStartType, rangeStartName, false, range.start, null);
     const rangeStartIdent = try self.typechecker.builder.identifier(rangeStartName, 0, rangeStartType);
 
     const captureDeclPtr = self.typechecker.symbols.findDecl(.{
@@ -718,14 +699,7 @@ fn rangeForLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser.
     const captureIdent = try self.typechecker.builder.identifier(name, 0, (comptime Comptime.Folder.Builtin.Type("mut u32")));
 
     const rangeEndType = try self.typechecker.typecheckExpression(ast.extra[extraPtr + 2], null);
-    const rangeEnd = try self.typechecker.builder.variableDef(
-        false,
-        rangeEndType,
-        rangeEndName,
-        false,
-        range.end,
-        null
-    );
+    const rangeEnd = try self.typechecker.builder.variableDef(false, rangeEndType, rangeEndName, false, range.end, null);
     const rangeEndIdent = try self.typechecker.builder.identifier(rangeEndName, 0, rangeEndType);
 
     const loopBase = try self.typechecker.folder.generateRandomNameString(.For);
@@ -770,7 +744,8 @@ fn rangeForLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser.
     const body = try self.statement(ast.extra[extraPtr + 4]);
 
     return self.typechecker.builder.scope(
-        try self.typechecker.folder.generateRandomName(.For), &.{
+        try self.typechecker.folder.generateRandomName(.For),
+        &.{
             rangeStart,
             rangeEnd,
             capture,
@@ -806,14 +781,7 @@ fn forLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser.AST) 
 
     const rangeType = try self.typechecker.typecheckExpression(expr, null);
     const rangeName = try self.typechecker.folder.generateRandomName(.RangePtr);
-    const range = try self.typechecker.builder.variableDef(
-        false,
-        rangeType,
-        rangeName,
-        false,
-        try self.expression(expr, rangeType),
-        null
-    );
+    const range = try self.typechecker.builder.variableDef(false, rangeType, rangeName, false, try self.expression(expr, rangeType), null);
     const rangeIdent = try self.typechecker.builder.identifier(rangeName, 0, rangeType);
 
     const rangePtr = try self.typechecker.builder.dot(
@@ -826,11 +794,7 @@ fn forLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser.AST) 
         rangeType,
     );
     const rangeLen = switch (self.typechecker.typeTable.get(rangeType)) {
-        .Pointer => try self.typechecker.builder.dot(
-            rangeIdent,
-            try self.typechecker.builder.internString("len"),
-            rangeType
-        ),
+        .Pointer => try self.typechecker.builder.dot(rangeIdent, try self.typechecker.builder.internString("len"), rangeType),
         .Array => |arr| try self.typechecker.builder.literal(
             try self.typechecker.builder.addConstant(.{ .Integer = .{ .u32 = arr.len } }),
         ),
@@ -901,11 +865,10 @@ fn forLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser.AST) 
         captureType,
         name,
         false,
-        if (ast.extra[extraPtr + 5] == 1) try self.typechecker.builder.add(rangePtr, byteOffset)
-        else try self.typechecker.builder.dereference(
-                try self.typechecker.builder.add(rangePtr, byteOffset),
-                rangePtrType,
-            ),
+        if (ast.extra[extraPtr + 5] == 1) try self.typechecker.builder.add(rangePtr, byteOffset) else try self.typechecker.builder.dereference(
+            try self.typechecker.builder.add(rangePtr, byteOffset),
+            rangePtrType,
+        ),
         null,
     );
 
@@ -927,7 +890,8 @@ fn forLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser.AST) 
     const body = try self.statement(ast.extra[extraPtr + 4]);
 
     return self.typechecker.builder.scope(
-        try self.typechecker.folder.generateRandomName(.For), &.{
+        try self.typechecker.folder.generateRandomName(.For),
+        &.{
             range,
             idx,
             forStartLabel,
@@ -978,8 +942,7 @@ fn inlineForLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser
         first = start.Int;
         count = if (end.Int > start.Int) @intCast(end.Int - start.Int) else 0;
         captureType = comptime Comptime.Folder.Builtin.Type("u32");
-    }
-    else {
+    } else {
         const expr = ast.extra[extraPtr];
         const rangeType = try self.typechecker.typecheckExpression(expr, null);
 
@@ -1037,10 +1000,10 @@ fn inlineForLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser
 
         const base = try self.typechecker.folder.generateRandomNameString(.For);
         const checkName = try self.typechecker.builder.internString(
-            std.fmt.allocPrint(arena, "{s}_Check", .{ base }) catch return Error.AllocatorFailure,
+            std.fmt.allocPrint(arena, "{s}_Check", .{base}) catch return Error.AllocatorFailure,
         );
         const endName = try self.typechecker.builder.internString(
-            std.fmt.allocPrint(arena, "{s}_End", .{ base }) catch return Error.AllocatorFailure,
+            std.fmt.allocPrint(arena, "{s}_End", .{base}) catch return Error.AllocatorFailure,
         );
 
         const captureValue: Comptime.Value.Ptr = if (isRange) blk: {
@@ -1048,18 +1011,14 @@ fn inlineForLoop(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser
             break :blk try self.typechecker.folder.appendValue(.{
                 .Int = @intCast(value),
             });
-        }
-        else blk: {
-            break :blk
-                if (byPointer) {
-                    self.report("Pointer captures are not allowed in inlined for loops.", .{});
-                    return Error.IllegalSyntax;
-                }
-                else @intCast(dataPtr + k);
+        } else blk: {
+            break :blk if (byPointer) {
+                self.report("Pointer captures are not allowed in inlined for loops.", .{});
+                return Error.IllegalSyntax;
+            } else @intCast(dataPtr + k);
         };
 
-        self.typechecker.folder.declCache.put(self.typechecker.folder.arena.allocator(), (@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey(), captureValue)
-            catch return Error.AllocatorFailure;
+        self.typechecker.folder.declCache.put(self.typechecker.folder.arena.allocator(), (@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey(), captureValue) catch return Error.AllocatorFailure;
         defer _ = self.typechecker.folder.declCache.remove((@as(u64, captureDeclPtr) << 32) | self.typechecker.folder.instKey());
 
         {
@@ -1114,32 +1073,17 @@ fn loop(
     self.lastLoop = loopLabel;
     defer self.lastLoop = previousLoop;
 
-    const startLabel = try self.typechecker.builder.internString(
-        std.fmt.allocPrint(
-            self.typechecker.arena.allocator(),
-            "{s}_Start", .{
-                loopLabel,
-            }
-        ) catch return Error.AllocatorFailure
-    );
+    const startLabel = try self.typechecker.builder.internString(std.fmt.allocPrint(self.typechecker.arena.allocator(), "{s}_Start", .{
+        loopLabel,
+    }) catch return Error.AllocatorFailure);
 
-    const endLabel = try self.typechecker.builder.internString(
-        std.fmt.allocPrint(
-            self.typechecker.arena.allocator(),
-            "{s}_End", .{
-                loopLabel,
-            }
-        ) catch return Error.AllocatorFailure
-    );
+    const endLabel = try self.typechecker.builder.internString(std.fmt.allocPrint(self.typechecker.arena.allocator(), "{s}_End", .{
+        loopLabel,
+    }) catch return Error.AllocatorFailure);
 
-    const cndLabel = try self.typechecker.builder.internString(
-        std.fmt.allocPrint(
-            self.typechecker.arena.allocator(),
-            "{s}_Check", .{
-                loopLabel,
-            }
-        ) catch return Error.AllocatorFailure
-    );
+    const cndLabel = try self.typechecker.builder.internString(std.fmt.allocPrint(self.typechecker.arena.allocator(), "{s}_Check", .{
+        loopLabel,
+    }) catch return Error.AllocatorFailure);
 
     const conditionPtr = ast.extra[extraPtr];
 
@@ -1162,8 +1106,7 @@ fn loop(
                 try self.typechecker.folder.generateRandomName(.Block),
                 &loopData,
             );
-        }
-        else {
+        } else {
             return self.typechecker.builder.label(try self.typechecker.folder.generateRandomName(.OptimizedLoop));
         }
     }
@@ -1212,15 +1155,11 @@ fn conditional(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser.A
     const cnd = try self.typechecker.builder.not(try self.expression(conditionExpr, Comptime.Folder.Builtin.Type("bool")));
 
     const maybeElse =
-        if (ast.extra[extraPtr + 2] == 1) ast.extra[extraPtr + 3]
-        else null;
+        if (ast.extra[extraPtr + 2] == 1) ast.extra[extraPtr + 3] else null;
 
     var data: [6]JIR.Ptr = undefined;
 
-    const start = try self.typechecker.builder.cjump(
-        if (maybeElse) |_| elseLabel else finallyLabel,
-        cnd
-    );
+    const start = try self.typechecker.builder.cjump(if (maybeElse) |_| elseLabel else finallyLabel, cnd);
     data[0] = start;
 
     const body = ast.extra[extraPtr + 1];
@@ -1232,20 +1171,15 @@ fn conditional(self: *Lowerer, extraPtr: defines.OpaquePtr, ast: *const Parser.A
         data[3] = try self.typechecker.builder.label(elseLabel);
         data[4] = try self.statement(elseBranch);
         data[5] = try self.typechecker.builder.label(finallyLabel);
-    }
-    else {
+    } else {
         data[3] = try self.typechecker.builder.label(finallyLabel);
     }
 
-    return self.typechecker.builder.scope(
-        try self.typechecker.folder.generateRandomName(.Block),
-        if (maybeElse) |_| data[0..6] else data[0..4]
-    );
+    return self.typechecker.builder.scope(try self.typechecker.folder.generateRandomName(.Block), if (maybeElse) |_| data[0..6] else data[0..4]);
 }
 
 fn expressionStmt(self: *Lowerer, expr: defines.ExpressionPtr) Error!JIR.Ptr {
-    const exprType = self.typechecker.typecheckExpression(expr, null)
-        catch return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
+    const exprType = self.typechecker.typecheckExpression(expr, null) catch return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
     return self.expression(expr, exprType);
 }
 
@@ -1301,8 +1235,7 @@ fn block(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
     };
 
     try self.scopes.push(0);
-    _ = self.typechecker.builder.data.addOne(self.typechecker.builder.allocator)
-        catch return Error.AllocatorFailure;
+    _ = self.typechecker.builder.data.addOne(self.typechecker.builder.allocator) catch return Error.AllocatorFailure;
 
     const lowered = self.typechecker.arena.allocator().alloc(
         JIR.Ptr,
@@ -1337,11 +1270,10 @@ fn block(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
     var resultIndex = loweredCount;
 
     for (0..deferCount) |_| {
-        const stmtPtr = self.defers.pop()
-            orelse return common.debug.ShouldBeImpossible(
-                self.typechecker.context.log,
-                @src(),
-            );
+        const stmtPtr = self.defers.pop() orelse return common.debug.ShouldBeImpossible(
+            self.typechecker.context.log,
+            @src(),
+        );
 
         if (emitDefers) {
             result[resultIndex] = try self.statement(stmtPtr);
@@ -1370,21 +1302,10 @@ pub fn expression(self: *Lowerer, exprPtr: defines.ExpressionPtr, ofType: TypeID
 
         .Scoping => self.scoping(expr.value, exprPtr),
 
-        .FunctionDefinition,
-        .EnumDefinition, .StructDefinition, .UnionDefinition,
-        .FunctionType, .ArrayType,
-        .CPointerType, .MutableType, .PointerType,
-        .SliceType => common.debug.ShouldBeImpossible(undefined, @src()),
+        .FunctionDefinition, .EnumDefinition, .StructDefinition, .UnionDefinition, .FunctionType, .ArrayType, .CPointerType, .MutableType, .PointerType, .SliceType => common.debug.ShouldBeImpossible(undefined, @src()),
 
         .Assignment => {
-            self.report(
-                "Hello, whomever changed the codebase to such a state that "
-                ++ "the typechecker is now all screwed up. Due to your ingenius, "
-                ++ "the lowerer now treats assignments as expressions, rather than "
-                ++ "statements. I won't give you any further information about the "
-                ++ "matter. I won't even give a stacktrace for you to debug.",
-                .{}
-            );
+            self.report("Hello, whomever changed the codebase to such a state that " ++ "the typechecker is now all screwed up. Due to your ingenius, " ++ "the lowerer now treats assignments as expressions, rather than " ++ "statements. I won't give you any further information about the " ++ "matter. I won't even give a stacktrace for you to debug.", .{});
             return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
         },
 
@@ -1420,8 +1341,7 @@ fn tuple(self: *Lowerer, exprListPtr: defines.OpaquePtr, ofType: TypeID) Error!J
         .end = ast.extra[exprList + 1],
     };
 
-    const args = allocator.alloc(JIR.Ptr, argsRange.len())
-        catch return Error.AllocatorFailure;
+    const args = allocator.alloc(JIR.Ptr, argsRange.len()) catch return Error.AllocatorFailure;
 
     for (argsRange.start..argsRange.end, 0..) |ptr, idx| {
         const node = try self.expression(ast.extra[ptr], tupleType.fields[idx].valueType);
@@ -1448,7 +1368,7 @@ fn scoping(self: *Lowerer, _extraPtr: defines.OpaquePtr, exprPtr: defines.Expres
         const rhs = ast.extra[extraPtr + 1];
 
         switch (ast.expressions.get(lhs).type) {
-            .Identifier, .Scoping => { },
+            .Identifier, .Scoping => {},
             else => |t| {
                 self.report("Attempt to scope on temporary expression of type '{s}'.", .{
                     @tagName(t),
@@ -1471,8 +1391,7 @@ fn scoping(self: *Lowerer, _extraPtr: defines.OpaquePtr, exprPtr: defines.Expres
                 const typeID = self.typechecker.folder.getValue(try self.typechecker.folder.evalDecl(decl, declType)).Type;
                 _ = self.typechecker.folder.setFlag(.ComptimeBanned, prevc);
                 namespace = try self.typechecker.typeName(undefined, typeID);
-            }
-            else {
+            } else {
                 namespace = self.typechecker.builder.getInternedString(self.typechecker.symbols.getDecl(decl).name);
             }
             break;
@@ -1503,9 +1422,7 @@ fn slicing(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!JI
     const sliceableInfo = self.typechecker.typeTable.get(sliceableType);
 
     const data = switch (sliceableInfo) {
-        .Array => |arr|
-            if (arr.isCStyle) sliceable
-            else try self.typechecker.builder.dot(sliceable, try self.typechecker.builder.internString("data"), sliceableType),
+        .Array => |arr| if (arr.isCStyle) sliceable else try self.typechecker.builder.dot(sliceable, try self.typechecker.builder.internString("data"), sliceableType),
         .Pointer => |ptr| switch (ptr.size) {
             .C => sliceable,
             .Slice => try self.typechecker.builder.dot(sliceable, try self.typechecker.builder.internString("ptr"), sliceableType),
@@ -1536,20 +1453,19 @@ fn slicing(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!JI
         byteStart,
     );
 
-    const newType = try self.typechecker.registerType(.{ .Pointer =
-        if (sliceableInfo == .Array) .{
+    const newType = try self.typechecker.registerType(.{
+        .Pointer = if (sliceableInfo == .Array) .{
             .size = .Slice,
             .child = sliceableInfo.Array.child,
             .mutable = self.typechecker.mutable(ofType),
-        }
-        else .{
+        } else .{
             .size = .Slice,
             .child = sliceableInfo.Pointer.child,
             .mutable = self.typechecker.mutable(ofType),
         },
     });
 
-    return self.typechecker.builder.construct(newType, &.{index, length});
+    return self.typechecker.builder.construct(newType, &.{ index, length });
 }
 
 fn switchExpr(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!JIR.Ptr {
@@ -1560,8 +1476,7 @@ fn switchExpr(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error
     const enumOrUnionType = try typechecker.typecheckExpression(ast.extra[extraPtr], null);
     const enumOrUnionExpr = try self.expression(ast.extra[extraPtr], enumOrUnionType);
     const maybeComptimeEnumOrUnion =
-        if (self.typechecker.folder.attemptEval(ast.extra[extraPtr], enumOrUnionType)) |ptr| self.typechecker.folder.getValue(ptr)
-        else null;
+        if (self.typechecker.folder.attemptEval(ast.extra[extraPtr], enumOrUnionType)) |ptr| self.typechecker.folder.getValue(ptr) else null;
 
     var cachedDef: ?JIR.Ptr = null;
     var enumOrUnion = enumOrUnionExpr;
@@ -1585,9 +1500,7 @@ fn switchExpr(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error
     const numCases = @divFloor(caseRange.len(), 4);
 
     var ops =
-        if (maybeComptimeEnumOrUnion) |_| @constCast(&.{})
-        else typechecker.builder.allocator.alloc(JIR.Ptr, numCases + 5)
-            catch return Error.AllocatorFailure;
+        if (maybeComptimeEnumOrUnion) |_| @constCast(&.{}) else typechecker.builder.allocator.alloc(JIR.Ptr, numCases + 5) catch return Error.AllocatorFailure;
     var ptrs = ops[@min(2, ops.len)..];
 
     const resName = try typechecker.folder.generateRandomName(.SwitchResult);
@@ -1615,8 +1528,7 @@ fn switchExpr(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error
             if (maybeComptimeEnumOrUnion) |_| {
                 const body = try self.expression(bodyPtr, ofType);
                 return body;
-            }
-            else {
+            } else {
                 const body = try self.expression(bodyPtr, ofType);
                 const placeholder = try typechecker.builder.label(try typechecker.folder.generateRandomName(.Placeholder));
                 const result = try typechecker.builder.assignment(resIdent, body);
@@ -1637,8 +1549,7 @@ fn switchExpr(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error
                 const tagFieldName = try typechecker.builder.internString("tag");
                 const tagField = try typechecker.builder.dot(enumOrUnion, tagFieldName, enumOrUnionType);
                 break :cnd try typechecker.builder.notEqual(tagField, case);
-            }
-            else try typechecker.builder.notEqual(enumOrUnion, case);
+            } else try typechecker.builder.notEqual(enumOrUnion, case);
 
         const caseSkipJump = try typechecker.builder.cjump(caseEnd, cnd);
 
@@ -1683,7 +1594,8 @@ fn switchExpr(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error
                 const caseEndLbl = try typechecker.builder.label(caseEnd);
 
                 break :switchFull try typechecker.builder.scope(
-                    try typechecker.folder.generateRandomName(.Case), &.{
+                    try typechecker.folder.generateRandomName(.Case),
+                    &.{
                         caseSkipJump,
                         capture,
                         try typechecker.builder.assignment(resIdent, body),
@@ -1691,8 +1603,7 @@ fn switchExpr(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error
                         caseEndLbl,
                     },
                 );
-            }
-            else {
+            } else {
                 const body = try self.expression(bodyPtr, ofType);
 
                 if (maybeComptimeEnumOrUnion) |val| {
@@ -1707,7 +1618,8 @@ fn switchExpr(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error
                 const caseEndLbl = try typechecker.builder.label(caseEnd);
 
                 break :switchFull try typechecker.builder.scope(
-                    try typechecker.folder.generateRandomName(.Case), &.{
+                    try typechecker.folder.generateRandomName(.Case),
+                    &.{
                         caseSkipJump,
                         try typechecker.builder.assignment(resIdent, body),
                         try typechecker.builder.jump(switchEnd),
@@ -1764,26 +1676,21 @@ fn call(self: *Lowerer, stmt: bool, exprPtr: defines.ExpressionPtr, extraPtr: de
     const member = self.typechecker.memberCallee(func);
     const offset: usize = if (member != null) 1 else 0;
 
-    const args = self.typechecker.builder.allocator.alloc(JIR.Ptr, argsRange.len() + offset)
-        catch return Error.AllocatorFailure;
+    const args = self.typechecker.builder.allocator.alloc(JIR.Ptr, argsRange.len() + offset) catch return Error.AllocatorFailure;
 
     if (member) |m| {
         const selfType = switch (fti) {
-            .Function => |function| if (function.argTypes.len > 0) function.argTypes[0]
-                else return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src()),
+            .Function => |function| if (function.argTypes.len > 0) function.argTypes[0] else return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src()),
             else => return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src()),
         };
         args[0] = try self.memberReceiver(m.dot, selfType);
     }
 
-
     for (argsRange.start..argsRange.end, offset..) |ptr, i| {
         const argExpr = ast.extra[@intCast(ptr)];
 
         const expectedType = switch (fti) {
-            .Function => |function|
-                if (i >= function.argTypes.len) null
-                else function.argTypes[i],
+            .Function => |function| if (i >= function.argTypes.len) null else function.argTypes[i],
             else => null,
         };
 
@@ -1795,34 +1702,24 @@ fn call(self: *Lowerer, stmt: bool, exprPtr: defines.ExpressionPtr, extraPtr: de
 
         const arg =
             if (argExpr == 0) blk: {
-                const function = self.typechecker.folder.getValue(
-                    try self.typechecker.folder.eval(func, funcType)
-                ).Function;
+                const function = self.typechecker.folder.getValue(try self.typechecker.folder.eval(func, funcType)).Function;
 
                 const default = function.defaults[i] orelse
                     return Error.MissingDefaultValue;
 
-                break :blk try self.typechecker.builder.literal(
-                    try self.addConstant(default, argType)
-                );
-            }
-            else try self.expression(argExpr, argType);
+                break :blk try self.typechecker.builder.literal(try self.addConstant(default, argType));
+            } else try self.expression(argExpr, argType);
 
         if (self.typechecker.context.settings.buildInfo.backend == .QBE) {
             if (expectedType) |targetType| {
                 if (argType != targetType) {
                     const fromScalar = switch (self.typechecker.typeTable.get(argType)) {
-                        .Bool, .Float, .Integer, .CInt, .CUInt,
-                        .CChar, .CUChar, .CLong, .CULong,
-                        .CShort, .CUShort, .CSize,
-                        .ComptimeInt, .ComptimeFloat => true,
+                        .Bool, .Float, .Integer, .CInt, .CUInt, .CChar, .CUChar, .CLong, .CULong, .CShort, .CUShort, .CSize, .ComptimeInt, .ComptimeFloat => true,
                         else => false,
                     };
 
                     const toScalar = switch (self.typechecker.typeTable.get(targetType)) {
-                        .Bool, .Float, .Integer, .CInt, .CUInt,
-                        .CChar, .CUChar, .CLong, .CULong,
-                        .CShort, .CUShort, .CSize => true,
+                        .Bool, .Float, .Integer, .CInt, .CUInt, .CChar, .CUChar, .CLong, .CULong, .CShort, .CUShort, .CSize => true,
                         else => false,
                     };
 
@@ -1847,31 +1744,23 @@ fn call(self: *Lowerer, stmt: bool, exprPtr: defines.ExpressionPtr, extraPtr: de
             ).Type;
             break :blk self.typechecker.builder.construct(typeID, args);
         },
-        .Function => |fnc|
-            if (fnc.isComptime) res: {
-                const resultingValue = try self.typechecker.folder.eval(exprPtr, ofType);
-                const constant = try self.addConstant(resultingValue, ofType);
-                break :res self.typechecker.builder.literal(constant);
-            }
-            else res: {
-                const callNode = try self.typechecker.builder.call(
-                    fnc.returnType,
-                    stmt,
-                    if (member != null and !member.?.generic) callee: {
-                        const decl = member.?.decl;
-                        const prevInst = self.typechecker.folder.currentInstantiation;
-                        self.typechecker.folder.currentInstantiation = self.typechecker.symbols.getDecl(decl).scope;
-                        defer self.typechecker.folder.currentInstantiation = prevInst;
+        .Function => |fnc| if (fnc.isComptime) res: {
+            const resultingValue = try self.typechecker.folder.eval(exprPtr, ofType);
+            const constant = try self.addConstant(resultingValue, ofType);
+            break :res self.typechecker.builder.literal(constant);
+        } else res: {
+            const callNode = try self.typechecker.builder.call(fnc.returnType, stmt, if (member != null and !member.?.generic) callee: {
+                const decl = member.?.decl;
+                const prevInst = self.typechecker.folder.currentInstantiation;
+                self.typechecker.folder.currentInstantiation = self.typechecker.symbols.getDecl(decl).scope;
+                defer self.typechecker.folder.currentInstantiation = prevInst;
 
-                        const val = try self.typechecker.folder.evalDecl(decl, funcType);
-                        break :callee try self.typechecker.builder.literal(try self.addConstant(val, funcType));
-                    }
-                    else try self.expression(func, funcType),
-                    args
-                );
+                const val = try self.typechecker.folder.evalDecl(decl, funcType);
+                break :callee try self.typechecker.builder.literal(try self.addConstant(val, funcType));
+            } else try self.expression(func, funcType), args);
 
-                break :res self.coerceCallResult(callNode, fnc.returnType, ofType);
-            },
+            break :res self.coerceCallResult(callNode, fnc.returnType, ofType);
+        },
         else => |t| {
             self.report("Unreachable branch: {s}", .{@tagName(t)});
             return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
@@ -1899,25 +1788,10 @@ fn builtinCall(
             .Integer = .{ .u8 = 0 },
         })),
         BI("cast"), BI("unsafeCast") => self.cast(extraPtr, ofType),
-        BI("as") =>
-            self.expression(ast.extra[args.at(1)], try self.typechecker.expectType(ast.extra[args.at(0)])),
-        BI("typeOf") =>
-            self.literal(ast.extra[args.at(0)], ofType),
+        BI("as") => self.expression(ast.extra[args.at(1)], try self.typechecker.expectType(ast.extra[args.at(0)])),
+        BI("typeOf") => self.literal(ast.extra[args.at(0)], ofType),
         BI("unreachable") => self.typechecker.builder.inlineCode(try self.typechecker.builder.internString("")),
-        BI("typeName") => self.typechecker.builder.literal(
-            try self.typechecker.builder.addConstant(.{
-                .String = .{
-                    .type = .Cole,
-                    .str = try self.typechecker.builder.internString(
-                        try self.typechecker.typeName(self.typechecker.arena.allocator(),
-                            self.typechecker.folder.getValue(
-                                try self.typechecker.folder.expectType(ast.extra[args.at(0)])
-                            ).Type
-                        )
-                    )
-                }
-            })
-        ),
+        BI("typeName") => self.typechecker.builder.literal(try self.typechecker.builder.addConstant(.{ .String = .{ .type = .Cole, .str = try self.typechecker.builder.internString(try self.typechecker.typeName(self.typechecker.arena.allocator(), self.typechecker.folder.getValue(try self.typechecker.folder.expectType(ast.extra[args.at(0)])).Type)) } })),
         BI("sizeOf") => self.sizeOf(extraPtr, ofType),
         BI("bitSizeOf") => self.bitSizeOf(extraPtr, ofType),
         BI("alignOf") => self.alignOf(extraPtr, ofType),
@@ -1934,7 +1808,7 @@ fn builtinCall(
                     try self.typechecker.folder.eval(ast.extra[args.at(1)], null),
                 ).String.str;
             };
-            
+
             if (objType == comptime Comptime.Folder.Builtin.Type("type")) {
                 const realObj = try self.typechecker.expectType(objExpr);
                 const typeName = switch (self.typechecker.typeTable.get(realObj)) {
@@ -1943,21 +1817,19 @@ fn builtinCall(
                     .Enum => |str| str.name,
                     else => return common.debug.ShouldBeImpossible(undefined, @src()),
                 };
-                
+
                 const qualifiedName =
-                    if (std.mem.startsWith(u8, name, self.typechecker.builder.getInternedString(typeName))) name
-                    else qualifiedName: {
-                         const qnam = std.fmt.allocPrint(self.typechecker.builder.allocator, "{s}::{s}", .{
+                    if (std.mem.startsWith(u8, name, self.typechecker.builder.getInternedString(typeName))) name else qualifiedName: {
+                        const qnam = std.fmt.allocPrint(self.typechecker.builder.allocator, "{s}::{s}", .{
                             self.typechecker.builder.getInternedString(typeName),
                             name,
                         }) catch return Error.AllocatorFailure;
                         _ = std.mem.replace(u8, qnam, "::", "__", qnam);
                         break :qualifiedName qnam;
                     };
-                
+
                 break :fld try self.typechecker.builder.identifier(try self.typechecker.builder.internString(qualifiedName), 2, ofType);
-            }
-            else {
+            } else {
                 break :fld try self.typechecker.builder.dot(
                     try self.expression(objExpr, objType),
                     try self.typechecker.builder.internString(name),
@@ -1965,7 +1837,7 @@ fn builtinCall(
                 );
             }
         },
-        
+
         else => common.debug.NotImplemented(self.typechecker.context.log, @src()),
     };
 }
@@ -1982,21 +1854,15 @@ fn bitSizeOf(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!
 
     if (self.typechecker.folder.attemptEval(ast.extra[args.at(0)], t)) |res| blk: {
         return self.typechecker.builder.literal(
-            try self.addConstant(
-                try self.typechecker.folder.appendValue(.{ .Int = switch (self.typechecker.folder.getValue(res)) {
-                    .Type => |typeID| try self.typechecker.sizeOf(typeID),
-                    else => break :blk,
-                }}),
-                ofType
-            ),
+            try self.addConstant(try self.typechecker.folder.appendValue(.{ .Int = switch (self.typechecker.folder.getValue(res)) {
+                .Type => |typeID| try self.typechecker.sizeOf(typeID),
+                else => break :blk,
+            } }), ofType),
         );
     }
 
     return self.typechecker.builder.literal(
-        try self.addConstant(
-            try self.typechecker.folder.appendValue(.{ .Int = try self.typechecker.sizeOf(t) }),
-            ofType
-        ),
+        try self.addConstant(try self.typechecker.folder.appendValue(.{ .Int = try self.typechecker.sizeOf(t) }), ofType),
     );
 }
 
@@ -2012,21 +1878,15 @@ fn sizeOf(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!JIR
 
     if (self.typechecker.folder.attemptEval(ast.extra[args.at(0)], t)) |res| blk: {
         return self.typechecker.builder.literal(
-            try self.addConstant(
-                try self.typechecker.folder.appendValue(.{ .Int = switch (self.typechecker.folder.getValue(res)) {
-                    .Type => |typeID| try self.typechecker.sizeOf(typeID) / @bitSizeOf(c_char),
-                    else => break :blk,
-                }}),
-                ofType
-            ),
+            try self.addConstant(try self.typechecker.folder.appendValue(.{ .Int = switch (self.typechecker.folder.getValue(res)) {
+                .Type => |typeID| try self.typechecker.sizeOf(typeID) / @bitSizeOf(c_char),
+                else => break :blk,
+            } }), ofType),
         );
     }
 
     return self.typechecker.builder.literal(
-        try self.addConstant(
-            try self.typechecker.folder.appendValue(.{ .Int = try self.typechecker.sizeOf(t) / @bitSizeOf(c_char) }),
-            ofType
-        ),
+        try self.addConstant(try self.typechecker.folder.appendValue(.{ .Int = try self.typechecker.sizeOf(t) / @bitSizeOf(c_char) }), ofType),
     );
 }
 
@@ -2042,21 +1902,15 @@ fn alignOf(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!JI
 
     if (self.typechecker.folder.attemptEval(ast.extra[args.at(0)], t)) |res| blk: {
         return self.typechecker.builder.literal(
-            try self.addConstant(
-                try self.typechecker.folder.appendValue(.{ .Int = switch (self.typechecker.folder.getValue(res)) {
-                    .Type => |typeID| try self.typechecker.alignOf(typeID),
-                    else => break :blk,
-                }}),
-                ofType
-            ),
+            try self.addConstant(try self.typechecker.folder.appendValue(.{ .Int = switch (self.typechecker.folder.getValue(res)) {
+                .Type => |typeID| try self.typechecker.alignOf(typeID),
+                else => break :blk,
+            } }), ofType),
         );
     }
 
     return self.typechecker.builder.literal(
-        try self.addConstant(
-            try self.typechecker.folder.appendValue(.{ .Int = try self.typechecker.alignOf(t) }),
-            ofType
-        ),
+        try self.addConstant(try self.typechecker.folder.appendValue(.{ .Int = try self.typechecker.alignOf(t) }), ofType),
     );
 }
 
@@ -2081,49 +1935,35 @@ fn cast(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!JIR.P
 
     return res: switch (targetInfo) {
         .Pointer => |tptr| switch (rtypeInfo) {
-            .Pointer => |rptr|
-                if (tptr.size == .Slice and rptr.size == .Slice) {
-                    const ptr = try self.typechecker.builder.dot(
-                        rIdent,
-                        try self.typechecker.builder.internString("ptr"),
-                        rtype
+            .Pointer => |rptr| if (tptr.size == .Slice and rptr.size == .Slice) {
+                const ptr = try self.typechecker.builder.dot(rIdent, try self.typechecker.builder.internString("ptr"), rtype);
+
+                const len = try self.typechecker.builder.dot(rIdent, try self.typechecker.builder.internString("len"), rtype);
+
+                const srcElemSize = try self.typechecker.sizeOf(rptr.child) / 8;
+                const dstElemSize = try self.typechecker.sizeOf(tptr.child) / 8;
+
+                const newSize = if (srcElemSize == dstElemSize)
+                    len
+                else blk: {
+                    const itemSize = try self.typechecker.builder.literal(try self.typechecker.builder.addConstant(.{
+                        .Integer = .{ .u32 = if (srcElemSize == 0) 1 else srcElemSize },
+                    }));
+                    const newItemSize = try self.typechecker.builder.literal(try self.typechecker.builder.addConstant(.{
+                        .Integer = .{ .u32 = if (dstElemSize == 0) 1 else dstElemSize },
+                    }));
+                    break :blk try self.typechecker.builder.div(
+                        try self.typechecker.builder.mul(len, itemSize),
+                        newItemSize,
                     );
+                };
 
-                    const len = try self.typechecker.builder.dot(
-                        rIdent,
-                        try self.typechecker.builder.internString("len"),
-                        rtype
-                    );
-
-                    const srcElemSize = try self.typechecker.sizeOf(rptr.child) / 8;
-                    const dstElemSize = try self.typechecker.sizeOf(tptr.child) / 8;
-
-                    const newSize = if (srcElemSize == dstElemSize)
-                        len
-                    else blk: {
-                        const itemSize = try self.typechecker.builder.literal(
-                            try self.typechecker.builder.addConstant(.{
-                                .Integer = .{ .u32 = if (srcElemSize == 0) 1 else srcElemSize },
-                            })
-                        );
-                        const newItemSize = try self.typechecker.builder.literal(
-                            try self.typechecker.builder.addConstant(.{
-                                .Integer = .{ .u32 = if (dstElemSize == 0) 1 else dstElemSize },
-                            })
-                        );
-                        break :blk try self.typechecker.builder.div(
-                            try self.typechecker.builder.mul(len, itemSize),
-                            newItemSize,
-                        );
-                    };
-
-                    break :res self.typechecker.builder.stmtExpr(try self.typechecker.builder.construct(ofType, &.{ptr, newSize}), &.{
-                        rDef,
-                    });
-                }
-                else self.typechecker.builder.stmtExpr(try self.typechecker.builder.construct(ofType, &.{rIdent}), &.{
+                break :res self.typechecker.builder.stmtExpr(try self.typechecker.builder.construct(ofType, &.{ ptr, newSize }), &.{
                     rDef,
-                }),
+                });
+            } else self.typechecker.builder.stmtExpr(try self.typechecker.builder.construct(ofType, &.{rIdent}), &.{
+                rDef,
+            }),
 
             else => return common.debug.ShouldBeImpossible(undefined, @src()),
         },
@@ -2141,8 +1981,7 @@ fn expressionList(self: *Lowerer, extraPtr: defines.OpaquePtr, expected: TypeID)
         .end = ast.extra[extraPtr + 1],
     };
 
-    const exs = self.typechecker.builder.allocator.alloc(JIR.Ptr, exprs.len())
-        catch return Error.AllocatorFailure;
+    const exs = self.typechecker.builder.allocator.alloc(JIR.Ptr, exprs.len()) catch return Error.AllocatorFailure;
 
     const eti = self.typechecker.typeTable.get(expected);
 
@@ -2154,10 +1993,7 @@ fn expressionList(self: *Lowerer, extraPtr: defines.OpaquePtr, expected: TypeID)
 
             const tagExprPtr = ast.extra[@intCast(exprs.start)];
 
-            const tagVal = self.typechecker.folder.attemptEval(
-                tagExprPtr,
-                uni.fields[0].valueType
-            ) orelse break :blk null;
+            const tagVal = self.typechecker.folder.attemptEval(tagExprPtr, uni.fields[0].valueType) orelse break :blk null;
 
             const tagValue = self.typechecker.folder.getValue(tagVal).Enum.Value;
             const payloadTypeID = uni.fields[1 + tagValue].valueType;
@@ -2183,21 +2019,18 @@ fn expressionList(self: *Lowerer, extraPtr: defines.OpaquePtr, expected: TypeID)
         if (exprs.len() == 2) {
             const payloadExprPtr = ast.extra[@intCast(exprs.start + 1)];
 
-            const maybePayloadType = self.typechecker.typecheckExpression(
-                payloadExprPtr,
-                payloadTypeID
-            ) catch null;
+            const maybePayloadType = self.typechecker.typecheckExpression(payloadExprPtr, payloadTypeID) catch null;
 
             if (maybePayloadType) |actualType| {
-                unionPayloadIsWhole = self.typechecker.suitable(
-                    payloadTypeID,
-                    actualType
-                );
+                unionPayloadIsWhole = self.typechecker.suitable(payloadTypeID, actualType);
             }
         }
     }
 
-    if (exprs.len() == 1 and switch (eti) { .Struct, .Union, .Enum, .Array => true, else => false }) {
+    if (exprs.len() == 1 and switch (eti) {
+        .Struct, .Union, .Enum, .Array => true,
+        else => false,
+    }) {
         const innerType = try self.typechecker.typecheckExpression(ast.extra[exprs.start], expected);
         if (self.typechecker.suitable(expected, innerType)) {
             return self.expression(ast.extra[exprs.start], expected);
@@ -2229,11 +2062,7 @@ fn expressionList(self: *Lowerer, extraPtr: defines.OpaquePtr, expected: TypeID)
             .Pointer => |ptr| if (isSliceLiteral) ptr.child else expected,
             else => expected,
         });
-        exs[i] = try self.expression(
-            if (ast.extra[@intCast(exprPtr)] == 0) eti.Struct.fields[i].default.?
-            else ast.extra[@intCast(exprPtr)],
-            t
-        );
+        exs[i] = try self.expression(if (ast.extra[@intCast(exprPtr)] == 0) eti.Struct.fields[i].default.? else ast.extra[@intCast(exprPtr)], t);
     }
 
     return switch (eti) {
@@ -2241,15 +2070,9 @@ fn expressionList(self: *Lowerer, extraPtr: defines.OpaquePtr, expected: TypeID)
         .Union => blk: {
             if (unionStructPayload) |payloadTypeID| {
                 if (!unionPayloadIsWhole) {
-                    const payloadNode = try self.typechecker.builder.construct(
-                        payloadTypeID,
-                        exs[1..]
-                    );
+                    const payloadNode = try self.typechecker.builder.construct(payloadTypeID, exs[1..]);
 
-                    break :blk self.typechecker.builder.construct(
-                        expected,
-                        &.{ exs[0], payloadNode }
-                    );
+                    break :blk self.typechecker.builder.construct(expected, &.{ exs[0], payloadNode });
                 }
             }
 
@@ -2310,9 +2133,7 @@ fn indexing(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
         .Array => |arr| {
             const prev = self.typechecker.setFlag(.LValue, true);
             defer _ = self.typechecker.setFlag(.LValue, prev);
-            break :blk
-                if (arr.isCStyle) indexableBaseIdent
-                else try self.typechecker.builder.dot(indexableBaseIdent, try self.typechecker.builder.internString("data"), typeID);
+            break :blk if (arr.isCStyle) indexableBaseIdent else try self.typechecker.builder.dot(indexableBaseIdent, try self.typechecker.builder.internString("data"), typeID);
         },
         .Pointer => |ptr| switch (ptr.size) {
             .Slice => break :blk try self.typechecker.builder.dot(indexableBaseIdent, try self.typechecker.builder.internString("ptr"), typeID),
@@ -2339,6 +2160,11 @@ fn indexing(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
     });
 
     const index = index: {
+        const prevBan = self.typechecker.folder.setFlag(.ComptimeBanned, false);
+        const prevLValue = self.typechecker.setFlag(.LValue, false);
+        defer _ = self.typechecker.folder.setFlag(.ComptimeBanned, prevBan);
+        defer _ = self.typechecker.setFlag(.LValue, prevLValue);
+
         const rawIndex = try self.expression(indexPtr, indexType);
         const byteOffset = try self.elementOffset(rawIndex, indexedTypeChild);
         break :index byteOffset;
@@ -2349,13 +2175,11 @@ fn indexing(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
             try self.typechecker.builder.add(indexable, index),
             indexedTypeChildPtr,
         );
-    }
-    else {
+    } else {
         return self.typechecker.builder.dereference(
             try self.typechecker.builder.stmtExpr(
                 try self.typechecker.builder.add(indexable, index),
-                &.{
-                },
+                &.{},
             ),
             indexedTypeChildPtr,
         );
@@ -2370,8 +2194,8 @@ fn dot(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
     const exprType = try self.typechecker.typecheckExpression(exprPtr, null);
 
     const member = tokens
-                    .get(ast.extra[extraPtr + 1])
-                    .lexeme(self.typechecker.context, self.typechecker.currentFile);
+        .get(ast.extra[extraPtr + 1])
+        .lexeme(self.typechecker.context, self.typechecker.currentFile);
 
     const ref = std.mem.eql(u8, member, "&");
     const deref = std.mem.eql(u8, member, "*");
@@ -2385,45 +2209,38 @@ fn dot(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
     };
 
     switch (self.typechecker.typeTable.get(exprType)) {
-        .Array => |arr|
-            if (std.mem.eql(u8, member, "ptr")) {
-                if (arr.isCStyle) {
-                    return obj;
-                }
-                else {
-                    const data = try self.typechecker.builder.internString("data");
-                    return try self.typechecker.builder.dot(obj, data, exprType);
-                }
-            }
-            else if (std.mem.eql(u8, member, "len")) return try self.typechecker.builder.literal(
-                try self.typechecker.builder.addConstant(.{ .Integer = .{ .u32 = arr.len } }),
-            )
-            else if (ref) {
-                const len = try self.typechecker.builder.literal(try self.typechecker.builder.addConstant(.{ .Integer = .{ .u32 = arr.len } }));
-                const data = try self.typechecker.builder.dot(obj, try self.typechecker.builder.internString("data"), exprType);
-                return try self.typechecker.builder.construct(try self.typechecker.sliceOf(exprType), &.{data, len});
-            }
-            else {
+        .Array => |arr| if (std.mem.eql(u8, member, "ptr")) {
+            if (arr.isCStyle) {
+                return obj;
+            } else {
                 const data = try self.typechecker.builder.internString("data");
-                obj = try self.typechecker.builder.dot(obj, data, exprType);
-            },
+                return try self.typechecker.builder.dot(obj, data, exprType);
+            }
+        } else if (std.mem.eql(u8, member, "len")) return try self.typechecker.builder.literal(
+            try self.typechecker.builder.addConstant(.{ .Integer = .{ .u32 = arr.len } }),
+        ) else if (ref) {
+            const len = try self.typechecker.builder.literal(try self.typechecker.builder.addConstant(.{ .Integer = .{ .u32 = arr.len } }));
+            const data = try self.typechecker.builder.dot(obj, try self.typechecker.builder.internString("data"), exprType);
+            return try self.typechecker.builder.construct(try self.typechecker.sliceOf(exprType), &.{ data, len });
+        } else {
+            const data = try self.typechecker.builder.internString("data");
+            obj = try self.typechecker.builder.dot(obj, data, exprType);
+        },
 
-        .Pointer => |ptr|
-            if (ptr.size != .Slice) {
-                switch (self.typechecker.typeTable.get(ptr.child)) {
-                .Struct, .Union, .Array =>
-                    if (ref) { return self.typechecker.builder.reference(obj); }
-                    else if (deref) { return self.typechecker.builder.dereference(obj, exprType); },
-                else => { },
+        .Pointer => |ptr| if (ptr.size != .Slice) {
+            switch (self.typechecker.typeTable.get(ptr.child)) {
+                .Struct, .Union, .Array => if (ref) {
+                    return self.typechecker.builder.reference(obj);
+                } else if (deref) {
+                    return self.typechecker.builder.dereference(obj, exprType);
+                },
+                else => {},
             }
         },
-        else => { },
+        else => {},
     }
 
-    return
-        if (ref) self.typechecker.builder.reference(obj)
-        else if (deref) self.typechecker.builder.dereference(obj, exprType)
-        else self.typechecker.builder.dot(obj, try self.typechecker.builder.internString(member), exprType);
+    return if (ref) self.typechecker.builder.reference(obj) else if (deref) self.typechecker.builder.dereference(obj, exprType) else self.typechecker.builder.dot(obj, try self.typechecker.builder.internString(member), exprType);
 }
 
 fn memberReceiver(self: *Lowerer, dotExprPtr: defines.ExpressionPtr, selfType: TypeID) Error!JIR.Ptr {
@@ -2441,7 +2258,7 @@ fn memberReceiver(self: *Lowerer, dotExprPtr: defines.ExpressionPtr, selfType: T
         .Pointer => |ptr| if (ptr.size != .Slice and self.typechecker.suitable(selfType, ptr.child)) {
             return self.typechecker.builder.dereference(obj, objType);
         },
-        else => { },
+        else => {},
     }
 
     return common.debug.ShouldBeImpossible(self.typechecker.context.log, @src());
@@ -2457,8 +2274,7 @@ fn conditionalExpr(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) 
     if (self.typechecker.folder.attemptEval(cndPtr, comptime Comptime.Folder.Builtin.Type("bool"))) |valPtr| {
         if (self.typechecker.folder.getValue(valPtr).Bool) {
             return self.expression(thenPtr, ofType);
-        }
-        else {
+        } else {
             return self.expression(otherPtr, ofType);
         }
     }
@@ -2475,7 +2291,7 @@ fn unary(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!JIR.
 
     const rhs = try self.expression(ast.extra[extraPtr + 1], ofType);
 
-    return switch (@as(Lexer.TokenType, @enumFromInt(ast.extra[extraPtr]))) {
+    return switch (@as(Lexer.TokenType, @fromBackingInt(@intCast(ast.extra[extraPtr])))) {
         .Bang => self.typechecker.builder.not(rhs),
         .Minus => self.typechecker.builder.negate(rhs),
         .Tilde => self.typechecker.builder.invert(rhs),
@@ -2485,11 +2301,10 @@ fn unary(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!JIR.
 
 fn binary(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!JIR.Ptr {
     const ast = self.typechecker.context.getAST(self.typechecker.currentFile);
-    const op = @as(Lexer.TokenType, @enumFromInt(ast.extra[extraPtr + 1]));
+    const op = @as(Lexer.TokenType, @fromBackingInt(@intCast(ast.extra[extraPtr + 1])));
 
     const operandType = switch (op) {
-        .BangEqual, .EqualEqual, .GreaterEqual, .LesserEqual, .Lesser, .Greater =>
-            try self.typechecker.typecheckExpression(ast.extra[extraPtr], null),
+        .BangEqual, .EqualEqual, .GreaterEqual, .LesserEqual, .Lesser, .Greater => try self.typechecker.typecheckExpression(ast.extra[extraPtr], null),
         .And, .Or => Comptime.Folder.Builtin.Type("bool"),
         else => ofType,
     };
@@ -2521,9 +2336,7 @@ fn binary(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!JIR
 }
 
 fn identifier(self: *Lowerer, id: defines.ExpressionPtr, ofType: TypeID) Error!JIR.Ptr {
-    const declPtr = self.typechecker.instanceDecl(
-        self.typechecker.symbols.findDecl(.{ .file = self.typechecker.currentFile, .expr = id })
-    );
+    const declPtr = self.typechecker.instanceDecl(self.typechecker.symbols.findDecl(.{ .file = self.typechecker.currentFile, .expr = id }));
     const decl = self.typechecker.symbols.getDecl(declPtr);
 
     if (decl.kind == .Builtin) {
@@ -2533,20 +2346,14 @@ fn identifier(self: *Lowerer, id: defines.ExpressionPtr, ofType: TypeID) Error!J
     const valueType = try self.typechecker.typecheckDecl(declPtr, ofType);
     const ident = try self.typechecker.builder.identifier(
         decl.name,
-        @as(u8, if (decl.topLevel) 2 else 0)
-        | @as(u8, if (decl.kind == .Parameter) 1 else 0),
+        @as(u8, if (decl.topLevel) 2 else 0) | @as(u8, if (decl.kind == .Parameter) 1 else 0),
         valueType,
     );
 
     const valueIsNumeric = self.typechecker.isInt(valueType) or self.typechecker.isFloat(valueType);
     const targetIsNumeric = self.typechecker.isInt(ofType) or self.typechecker.isFloat(ofType);
 
-    if (
-        valueType != ofType
-        and valueIsNumeric
-        and targetIsNumeric
-        and self.typechecker.suitable(ofType, valueType)
-    ) {
+    if (valueType != ofType and valueIsNumeric and targetIsNumeric and self.typechecker.suitable(ofType, valueType)) {
         return self.typechecker.builder.construct(ofType, &.{ident});
     }
 
@@ -2564,8 +2371,7 @@ fn mark(self: *Lowerer, extraPtr: defines.OpaquePtr, ofType: TypeID) Error!JIR.P
 pub fn addMetadata(self: *Lowerer, to: JIR.Ptr, from: defines.ExpressionPtr) Error!void {
     const expressions = self.typechecker.getMetadata(from) orelse &.{};
 
-    const metadata = self.typechecker.arena.allocator().alloc(JIR.Constant.Ptr, expressions.len)
-        catch return Error.AllocatorFailure;
+    const metadata = self.typechecker.arena.allocator().alloc(JIR.Constant.Ptr, expressions.len) catch return Error.AllocatorFailure;
 
     for (expressions, 0..) |valuePtr, idx| {
         const constant = try self.addConstant(
@@ -2619,9 +2425,7 @@ fn elementOffset(self: *Lowerer, rawIndex: JIR.Ptr, elementType: TypeID) Error!J
 
 fn isScalarType(self: *Lowerer, typeID: TypeID) bool {
     return switch (self.typechecker.typeTable.get(typeID)) {
-        .Bool, .Float, .Integer, .CInt, .CUInt,
-        .CChar, .CUChar, .CLong, .CULong,
-        .CShort, .CUShort, .CSize => true,
+        .Bool, .Float, .Integer, .CInt, .CUInt, .CChar, .CUChar, .CLong, .CULong, .CShort, .CUShort, .CSize => true,
         else => false,
     };
 }
@@ -2641,11 +2445,5 @@ pub fn handler(self: *Lowerer, comptime name: []const u8, ofType: TypeID) Error!
         typeName = "void";
     }
 
-    return self.typechecker.builder.inlineCode(
-        try self.typechecker.builder.internString(
-            std.fmt.allocPrint(self.typechecker.builder.allocator, "({{{s}__: {s}((long)&&{s}__); *({s}*)(NULL);}});", .{tmpName, name, tmpName, typeName})
-                catch return Error.AllocatorFailure
-        )
-    );
+    return self.typechecker.builder.inlineCode(try self.typechecker.builder.internString(std.fmt.allocPrint(self.typechecker.builder.allocator, "({{{s}__: {s}((long)&&{s}__); *({s}*)(NULL);}});", .{ tmpName, name, tmpName, typeName }) catch return Error.AllocatorFailure));
 }
-

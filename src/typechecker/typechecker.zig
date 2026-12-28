@@ -66,7 +66,7 @@ pub const Flags = enum(u8) {
     FieldAccess = 8,
 
     pub fn flag(flagToGet: Flags) u8 {
-        return @intFromEnum(flagToGet);
+        return @backingInt(flagToGet);
     }
 };
 
@@ -116,12 +116,7 @@ builder: @import("../codegen/c/jir.zig").Builder,
 lowerer: Lowerer,
 typenameMap: TypeNameMap,
 
-pub fn init(
-    gpa: Allocator,
-    context: *Context,
-    modules: *const ModuleList,
-    symbolTable: *Resolver.Resolution
-) Error!Typechecker {
+pub fn init(gpa: Allocator, context: *Context, modules: *const ModuleList, symbolTable: *Resolver.Resolution) Error!Typechecker {
     var arena = Arena.init(gpa);
     const allocator = arena.allocator();
 
@@ -129,8 +124,7 @@ pub fn init(
     const typeCount = counts.types * 3 + @as(u32, @intCast(Comptime.Folder.builtinTypes.len));
 
     var typeTable = TypeTable{};
-    typeTable.ensureTotalCapacity(allocator, 50 + typeCount + @as(u32, @intCast(Comptime.Folder.builtinTypes.len)))
-        catch return Error.AllocatorFailure;
+    typeTable.ensureTotalCapacity(allocator, 50 + typeCount + @as(u32, @intCast(Comptime.Folder.builtinTypes.len))) catch return Error.AllocatorFailure;
     var typeMap = TypeMap.empty;
     var metadata = MetadataMap.empty;
     var lookup = DeclCache.empty;
@@ -169,8 +163,7 @@ pub fn init(
         .typenameMap = typenameMap,
         .arena = arena,
         .anonFunctions = try AnonFuncList.init(allocator, counts.functions),
-        .anonTypes = AnonTypeList.initCapacity(allocator, typeCount * 2)
-            catch return Error.AllocatorFailure,
+        .anonTypes = AnonTypeList.initCapacity(allocator, typeCount * 2) catch return Error.AllocatorFailure,
         .anonQueued = .empty,
     };
 }
@@ -206,16 +199,16 @@ pub fn typecheck(self: *Typechecker, allocator: Allocator) Error!JIR {
             .mutable = false,
             .isComptime = false,
             .variadic = false,
-            .argTypes = &.{ entryPointID + 1 },
+            .argTypes = &.{entryPointID + 1},
             .returnType = comptime Comptime.Folder.Builtin.Type("i32"),
-        }},
+        } },
 
         // [][]u8
         .{ .Pointer = .{
             .size = .Slice,
             .child = comptime Comptime.Folder.Builtin.Type("[]u8"),
             .mutable = false,
-        }}
+        } },
     };
     const complexBuiltinNames = [_][]const u8{
         "*fn ([][]u8) -> i32",
@@ -226,10 +219,7 @@ pub fn typecheck(self: *Typechecker, allocator: Allocator) Error!JIR {
         const typeID = self.typeTable.len;
         self.typeTable.appendAssumeCapacity(builtin);
         self.typeMap.putAssumeCapacityNoClobberContext(builtin, @intCast(id + entryPointID), .{ .typeTable = &self.typeTable });
-        self.typenameMap.putAssumeCapacityNoClobber(
-            @intCast(typeID),
-            try self.builder.internString(complexBuiltinNames[id])
-        );
+        self.typenameMap.putAssumeCapacityNoClobber(@intCast(typeID), try self.builder.internString(complexBuiltinNames[id]));
     }
 
     defer self.arena.deinit();
@@ -253,8 +243,7 @@ pub fn typecheck(self: *Typechecker, allocator: Allocator) Error!JIR {
 
                 const scode = self.folder.getValue(try self.folder.eval(stmt.value, comptime Comptime.Folder.Builtin.Type("[]u8"))).String.str;
                 const code = try self.builder.internString(scode);
-                self.builder.topLevelAsms.append(self.builder.allocator, code)
-                    catch return Error.AllocatorFailure;
+                self.builder.topLevelAsms.append(self.builder.allocator, code) catch return Error.AllocatorFailure;
             }
         }
     }
@@ -280,8 +269,7 @@ pub fn typecheck(self: *Typechecker, allocator: Allocator) Error!JIR {
             });
             return Error.TypeMismatch;
         }
-    }
-    else {
+    } else {
         var miter = self.modules.modules.iterator();
         while (miter.next()) |module| {
             const ast = self.context.getAST(module.dataIndex);
@@ -356,10 +344,8 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
     const res =
         if (self.suitable(expected, initializer))
             try self.coerce(expected, initializer)
-        else  {
-            self.report(
-                "Mismatching initializer type in variable definition."
-                ++ " Expected '{s}', received '{s}'.", .{
+        else {
+            self.report("Mismatching initializer type in variable definition." ++ " Expected '{s}', received '{s}'.", .{
                 try self.typeName(self.arena.allocator(), expected),
                 try self.typeName(self.arena.allocator(), initializer),
             });
@@ -407,13 +393,10 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
             const symName = tokens.get(decl.token).lexeme(self.context, self.currentFile);
 
             const namespace =
-                if (decl.topLevel) self.modules.modules.get(self.symbols.scopes.items(.module)[decl.scope]).name
-                else (try self.folder.generateRandomNameString(.Type))[2..];
+                if (decl.topLevel) self.modules.modules.get(self.symbols.scopes.items(.module)[decl.scope]).name else (try self.folder.generateRandomNameString(.Type))[2..];
 
             const newName =
-                if (self.hasMetadata(decl.node, "@extern") and decl.topLevel) symName
-                else if (!decl.topLevel) namespace
-                else std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{
+                if (self.hasMetadata(decl.node, "@extern") and decl.topLevel) symName else if (!decl.topLevel) namespace else std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{
                     namespace,
                     symName,
                 }) catch return Error.AllocatorFailure;
@@ -462,8 +445,7 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
                 else => break :blk,
             });
 
-            self.typenameMap.put(self.arena.allocator(), newType, new)
-                catch return Error.AllocatorFailure;
+            self.typenameMap.put(self.arena.allocator(), newType, new) catch return Error.AllocatorFailure;
 
             var defs: []Types.FieldInfo, const scope = switch (self.typeTable.get(newType)) {
                 .Struct => |str| .{ @constCast(str.definitions), str.scope },
@@ -477,10 +459,9 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
                 const i = std.mem.findScalarLast(u8, defName, ':') orelse 0;
                 defName = defName[(if (i == 0) 0 else i + 1)..];
 
-                const nname = std.fmt.allocPrint(self.arena.allocator(),
-                    "{s}::{s}", .{
-                        newName,
-                        defName,
+                const nname = std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{
+                    newName,
+                    defName,
                 }) catch return Error.AllocatorFailure;
 
                 const nnname = try self.builder.internString(nname);
@@ -507,7 +488,7 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
             }
 
             for (defs) |def| {
-                if (self.typeTable.get(def.valueType) == .Function) { 
+                if (self.typeTable.get(def.valueType) == .Function) {
                     const rres = self.symbols.lookup.get(.{
                         .scope = scope,
                         .name = self.builder.getInternedString(def.name),
@@ -519,14 +500,12 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
 
                     const funcPtr = self.folder.evalDecl(rres, def.valueType) catch continue;
                     const func = &self.folder.memory.items[funcPtr].Function;
-                    if (!std.mem.startsWith(u8, self.builder.getInternedString(func.name), "__")) {
-                        continue;
+                    if (std.mem.startsWith(u8, self.builder.getInternedString(func.name), "__")) {
+                        try self.builder.modifyInternedString(func.name, self.builder.getInternedString(def.name));
+                        func.name = def.name;
                     }
-                    try self.builder.modifyInternedString(func.name, self.builder.getInternedString(def.name));
-                    func.name = def.name;
 
-                    self.folder.declCache.put(self.folder.arena.allocator(), (@as(u64, rres) << 32) | self.folder.instKey(), funcPtr)
-                        catch return Error.AllocatorFailure;
+                    self.folder.declCache.put(self.folder.arena.allocator(), (@as(u64, rres) << 32) | self.folder.instKey(), funcPtr) catch return Error.AllocatorFailure;
                 }
             }
         },
@@ -548,32 +527,25 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
 
             const symName = tokens.get(decl.token).lexeme(self.context, self.currentFile);
             const namespace =
-                if (decl.topLevel) self.modules.modules.get(self.symbols.scopes.items(.module)[decl.scope]).name
-                else try self.folder.generateRandomNameString(.Function);
+                if (decl.topLevel) self.modules.modules.get(self.symbols.scopes.items(.module)[decl.scope]).name else try self.folder.generateRandomNameString(.Function);
 
-                const keepName = keep: {
-                    const prevFile = self.currentFile;
-                    self.currentFile = func.source;
-                    defer self.currentFile = prevFile;
+            const keepName = keep: {
+                const prevFile = self.currentFile;
+                self.currentFile = func.source;
+                defer self.currentFile = prevFile;
 
-                    break :keep
-                        self.hasMetadata(func.expr, "@export")
-                        or self.hasMetadata(func.expr, "@extern")
-                        and decl.topLevel;
-                };
+                break :keep self.hasMetadata(func.expr, "@export") or self.hasMetadata(func.expr, "@extern") and decl.topLevel;
+            };
 
-                const newName = if (keepName) symName
-                    else if (!decl.topLevel) namespace
-                    else std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{
-                        namespace,
-                        symName,
-                    }) catch return Error.AllocatorFailure;
+            const newName = if (keepName) symName else if (!decl.topLevel) namespace else std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{
+                namespace,
+                symName,
+            }) catch return Error.AllocatorFailure;
 
             if (std.mem.eql(u8, namespace, "root") and std.mem.eql(u8, newName, "main")) {
                 self.report("Main function can't be exported.", .{});
                 return Error.ExportOfMainFunction;
-            }
-            else if (!decl.public and meta: {
+            } else if (!decl.public and meta: {
                 const prevf = self.currentFile;
                 self.currentFile = func.source;
                 defer self.currentFile = prevf;
@@ -587,7 +559,7 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
 
             try self.builder.modifyInternedString(func.name, newName);
         },
-        else => { },
+        else => {},
     }
 
     return res;
@@ -676,8 +648,7 @@ fn typecheckFor(self: *Typechecker, extraPtr: defines.OpaquePtr, expected: TypeI
         if (!self.hasMetadata(range.start, "@inline")) {
             try self.typecheckStatement(body, expected);
         }
-    }
-    else {
+    } else {
         const loopExpr = ast.extra[extraPtr];
 
         const captureExpr = ast.extra[extraPtr + 3];
@@ -718,7 +689,8 @@ fn typecheckFor(self: *Typechecker, extraPtr: defines.OpaquePtr, expected: TypeI
                         .mutable = false,
                     },
                 })
-            else innerCaptureType;
+            else
+                innerCaptureType;
 
         const captureDecl = self.symbols.findDecl(.{
             .file = self.currentFile,
@@ -774,7 +746,7 @@ pub fn typecheckSwitchStatement(self: *Typechecker, extraPtr: defines.OpaquePtr,
     const itemType = self.typeTable.get(itemTypeID);
 
     switch (itemType) {
-        .Enum => { },
+        .Enum => {},
         .Union => |uni| if (!uni.isTagged) {
             self.report("Can't switch on untagged union type '{s}'", .{
                 try self.typeName(self.arena.allocator(), itemTypeID),
@@ -818,8 +790,7 @@ fn typecheckSwitchStatementOnUnion(
 
     const tag = self.typeTable.get(uni.tag).Enum;
 
-    var fieldMap = std.DynamicBitSet.initEmpty(bufferAllocator.allocator(), tag.fields.len)
-        catch return common.debug.ShouldBeImpossible(self.context.log, @src());
+    var fieldMap = std.DynamicBitSet.initEmpty(bufferAllocator.allocator(), tag.fields.len) catch return common.debug.ShouldBeImpossible(self.context.log, @src());
 
     const liveTag: ?u32 = if (comptimeItem) |p| switch (self.folder.getValue(p)) {
         .Union => |u| @intCast(u.Tag),
@@ -830,13 +801,13 @@ fn typecheckSwitchStatementOnUnion(
     var case = range.start;
     while (case < range.end) : (case += 4) {
         if (fieldMap.count() == fieldMap.capacity()) {
-            self.report("Unreachable switch case.", .{ });
+            self.report("Unreachable switch case.", .{});
             return Error.UnreachableCodePath;
         }
 
         var labelIdx: ?usize = null;
         const caseLabel = ast.extra[case];
-        const fieldName = 
+        const fieldName =
             if (caseLabel == 0) blk: {
                 fieldMap.setRangeValue(.{
                     .start = 0,
@@ -844,8 +815,7 @@ fn typecheckSwitchStatementOnUnion(
                 }, true);
 
                 break :blk "else";
-            }
-            else blk: {
+            } else blk: {
                 const fieldPtr = try self.folder.eval(caseLabel, uni.tag);
                 const field = self.folder.getValue(fieldPtr);
 
@@ -856,7 +826,7 @@ fn typecheckSwitchStatementOnUnion(
                             try self.typeName(self.arena.allocator(), try self.typecheckValue(fieldPtr, itemTypeID)),
                         });
                         return Error.InvalidSwitchCase;
-                    }
+                    },
                 };
 
                 if (fieldMap.isSet(enumeration)) {
@@ -881,8 +851,7 @@ fn typecheckSwitchStatementOnUnion(
         defer self.currentScope = prev;
 
         const hasCapture = ast.extra[case + 1] == 1;
-        if (hasCapture)
-        {
+        if (hasCapture) {
             const firstCapture = ast.extra[case + 2];
 
             const captureDecl = self.symbols.findDecl(.{
@@ -892,15 +861,13 @@ fn typecheckSwitchStatementOnUnion(
 
             const field = try self.builder.internString(fieldName);
             const captureType = uni.fields[
-                self.fieldIndex(itemTypeID, field)
-                    catch return common.debug.ShouldBeImpossible(self.context.log, @src())
+                self.fieldIndex(itemTypeID, field) catch return common.debug.ShouldBeImpossible(self.context.log, @src())
             ].valueType;
 
             _ = try self.declareCapture(captureDecl, captureType);
 
             if (comptimeItem) |p| switch (self.folder.getValue(p)) {
-                .Union => |u| self.folder.declCache.put(self.folder.arena.allocator(), (@as(u64, captureDecl) << 32) | self.folder.instKey(), u.Value)
-                    catch return Error.AllocatorFailure,
+                .Union => |u| self.folder.declCache.put(self.folder.arena.allocator(), (@as(u64, captureDecl) << 32) | self.folder.instKey(), u.Value) catch return Error.AllocatorFailure,
                 else => {},
             };
         }
@@ -949,8 +916,7 @@ fn typecheckSwitchStatementOnEnum(
     var fieldBuffer: [512]u32 = undefined;
     var bufferAllocator = std.heap.FixedBufferAllocator.init(@ptrCast(&fieldBuffer));
 
-    var fieldMap = std.DynamicBitSet.initEmpty(bufferAllocator.allocator(), enm.fields.len)
-        catch return common.debug.ShouldBeImpossible(self.context.log, @src());
+    var fieldMap = std.DynamicBitSet.initEmpty(bufferAllocator.allocator(), enm.fields.len) catch return common.debug.ShouldBeImpossible(self.context.log, @src());
 
     const liveTag: ?u32 = if (comptimeItem) |p| switch (self.folder.getValue(p)) {
         .Enum => |e| @intCast(e.Value),
@@ -961,7 +927,7 @@ fn typecheckSwitchStatementOnEnum(
     var case = range.start;
     while (case < range.end) : (case += 4) {
         if (fieldMap.count() == fieldMap.capacity()) {
-            self.report("Unreachable switch case.", .{ });
+            self.report("Unreachable switch case.", .{});
             return Error.UnreachableCodePath;
         }
 
@@ -972,8 +938,7 @@ fn typecheckSwitchStatementOnEnum(
                 .start = 0,
                 .end = fieldMap.capacity(),
             }, true);
-        }
-        else {
+        } else {
             const fieldPtr = try self.folder.eval(caseLabel, itemTypeID);
             const field = self.folder.getValue(fieldPtr);
 
@@ -984,7 +949,7 @@ fn typecheckSwitchStatementOnEnum(
                         try self.typeName(self.arena.allocator(), try self.typecheckValue(fieldPtr, itemTypeID)),
                     });
                     return Error.InvalidSwitchCase;
-                }
+                },
             };
 
             if (fieldMap.isSet(enumeration)) {
@@ -1052,8 +1017,7 @@ fn typecheckReturn(self: *Typechecker, exprPtr: defines.ExpressionPtr, expected:
     }
 
     const returnType =
-        if (exprPtr != 0) try self.typecheckExpression(exprPtr, expected)
-        else comptime Comptime.Folder.Builtin.Type("void");
+        if (exprPtr != 0) try self.typecheckExpression(exprPtr, expected) else comptime Comptime.Folder.Builtin.Type("void");
 
     if (!self.suitable(expected, returnType)) {
         self.report("Unsuitable return type, expected '{s}', received '{s}'", .{
@@ -1072,8 +1036,7 @@ fn typecheckIfStatement(self: *Typechecker, extraPtr: defines.OpaquePtr, expecte
     const conditionExpr = ast.extra[extraPtr];
     const body = ast.extra[extraPtr + 1];
     const maybeOtherwise =
-        if (ast.extra[extraPtr + 2] == 1) ast.extra[extraPtr + 3]
-        else null;
+        if (ast.extra[extraPtr + 2] == 1) ast.extra[extraPtr + 3] else null;
 
     const conditionType = try self.typecheckExpression(conditionExpr, comptime Comptime.Folder.Builtin.Type("bool"));
     if (!self.suitable(comptime Comptime.Folder.Builtin.Type("bool"), conditionType)) {
@@ -1086,15 +1049,13 @@ fn typecheckIfStatement(self: *Typechecker, extraPtr: defines.OpaquePtr, expecte
 
         if (cnd) {
             try self.typecheckStatement(body, expected);
-        }
-        else {
+        } else {
             _ = self.setFlag(.CoveredAllPaths, false);
             const coveredElse =
                 if (maybeOtherwise) |otherwise| blk: {
                     try self.typecheckStatement(otherwise, expected);
                     break :blk self.getFlag(.CoveredAllPaths);
-                }
-                else false;
+                } else false;
             _ = self.setFlag(.CoveredAllPaths, coveredElse);
         }
 
@@ -1108,8 +1069,7 @@ fn typecheckIfStatement(self: *Typechecker, extraPtr: defines.OpaquePtr, expecte
         if (maybeOtherwise) |otherwise| blk: {
             try self.typecheckStatement(otherwise, expected);
             break :blk self.getFlag(.CoveredAllPaths);
-        }
-        else false;
+        } else false;
     _ = self.setFlag(.CoveredAllPaths, coveredIf and coveredElse);
 }
 
@@ -1130,13 +1090,9 @@ fn typecheckAssignment(self: *Typechecker, extraPtr: defines.OpaquePtr) Error!vo
         const indexable = ast.extra[ast.expressions.get(expr).value];
         const indexableType = try self.typecheckExpression(indexable, null);
 
-        if (
-            false
-            and self.typeTable.get(indexableType) == .Array
-            and !self.mutable(indexableType)
-        ) {
+        if (false and self.typeTable.get(indexableType) == .Array and !self.mutable(indexableType)) {
             self.report("Attempt to modify non-mutable value of type '{s}'.", .{
-                self.builder.getInternedString(self.typenameMap.get(indexableType).?), 
+                self.builder.getInternedString(self.typenameMap.get(indexableType).?),
             });
             return Error.MutabilityViolation;
         }
@@ -1144,7 +1100,7 @@ fn typecheckAssignment(self: *Typechecker, extraPtr: defines.OpaquePtr) Error!vo
 
     if (!self.mutable(vtype)) {
         self.report("Attempt to modify non-mutable value of type '{s}'.", .{
-            self.builder.getInternedString(self.typenameMap.get(vtype).?), 
+            self.builder.getInternedString(self.typenameMap.get(vtype).?),
         });
         return Error.MutabilityViolation;
     }
@@ -1247,15 +1203,14 @@ pub fn typecheckExpression(self: *Typechecker, expressionPtr: defines.Expression
     }
 
     const maybeExpected =
-        if (_maybeExpected) |ex| ex
-        else comptime Comptime.Folder.Builtin.Type("any");
+        if (_maybeExpected) |ex| ex else comptime Comptime.Folder.Builtin.Type("any");
 
     const expr = ast.expressions.get(expressionPtr);
 
     var typeID =
         if (self.hasMetadata(expressionPtr, "@comptime"))
             try self.typecheckValue(try self.folder.eval(expressionPtr, maybeExpected), maybeExpected)
-        // @Note all literals, types and functions should be handled here.
+            // @Note all literals, types and functions should be handled here.
         else if (self.folder.attemptEval(expressionPtr, maybeExpected)) |result|
             try self.typecheckValue(result, maybeExpected)
         else typeID: switch (expr.type) {
@@ -1270,11 +1225,7 @@ pub fn typecheckExpression(self: *Typechecker, expressionPtr: defines.Expression
             .Scoping => try self.typecheckScoping(expressionPtr),
             .ExpressionList => try self.typecheckExpressionList(expr.value, maybeExpected),
 
-            .Literal,
-            .ArrayType, .CPointerType, .FunctionType,
-            .MutableType, .PointerType, .SliceType, 
-            .EnumDefinition, .UnionDefinition, .StructDefinition,
-            .FunctionDefinition => try self.typecheckValue(try self.folder.eval(expressionPtr, maybeExpected), maybeExpected),
+            .Literal, .ArrayType, .CPointerType, .FunctionType, .MutableType, .PointerType, .SliceType, .EnumDefinition, .UnionDefinition, .StructDefinition, .FunctionDefinition => try self.typecheckValue(try self.folder.eval(expressionPtr, maybeExpected), maybeExpected),
 
             .Conditional => try self.typecheckIfExpression(expr.value, maybeExpected),
             .Switch => try self.typecheckSwitchExpression(expr.value, maybeExpected),
@@ -1308,8 +1259,7 @@ pub fn typecheckExpression(self: *Typechecker, expressionPtr: defines.Expression
         typeID = try self.coerce(expected orelse typeID, typeID);
     }
 
-    self.exprCache.put(self.arena.allocator(), cacheKey, .{typeID, self.flags})
-        catch return Error.AllocatorFailure;
+    self.exprCache.put(self.arena.allocator(), cacheKey, .{ typeID, self.flags }) catch return Error.AllocatorFailure;
 
     return typeID;
 }
@@ -1325,15 +1275,13 @@ pub fn typecheckTupleDefinition(self: *Typechecker, exprListPtr: defines.OpaqueP
         .end = ast.extra[exprList + 1],
     };
 
-    var fields = allocator.alloc(Types.FieldInfo, range.len())
-        catch return Error.AllocatorFailure;
+    var fields = allocator.alloc(Types.FieldInfo, range.len()) catch return Error.AllocatorFailure;
 
     for (range.start..range.end, 0..) |ptr, idx| {
         const exprPtr = ast.extra[ptr];
         const fieldType = try self.typecheckExpression(exprPtr, null);
 
-        const name = std.fmt.allocPrint(allocator, "_{d}", .{idx})
-            catch return Error.AllocatorFailure;
+        const name = std.fmt.allocPrint(allocator, "_{d}", .{idx}) catch return Error.AllocatorFailure;
 
         fields[idx] = .{
             .name = try self.builder.internString(name),
@@ -1378,8 +1326,7 @@ pub fn typecheckIfExpression(self: *Typechecker, extraPtr: defines.OpaquePtr, ma
     if (self.folder.attemptEval(conditional.condition, comptime Comptime.Folder.Builtin.Type("bool"))) |valPtr| {
         if (self.folder.getValue(valPtr).Bool) {
             return self.typecheckExpression(conditional.then, maybeExpected);
-        }
-        else {
+        } else {
             return self.typecheckExpression(conditional.otherwise, maybeExpected);
         }
     }
@@ -1407,8 +1354,7 @@ pub fn typecheckValueDirect(self: *Typechecker, val: Comptime.Value, maybeExpect
         if (false) {
             self.report("Expected a known target type for comptime typechecking.", .{});
             return Error.InferenceError;
-        }
-        else comptime Comptime.Folder.Builtin.Type("any");
+        } else comptime Comptime.Folder.Builtin.Type("any");
 
     const valType = switch (val) {
         .Int => comptime Comptime.Folder.Builtin.Type("comptime_int"),
@@ -1423,15 +1369,11 @@ pub fn typecheckValueDirect(self: *Typechecker, val: Comptime.Value, maybeExpect
         .Void => comptime Comptime.Folder.Builtin.Type("void"),
         .Undefined => |undef| undef,
         .Slice => |slice| slice.Type,
-        .String => |str|
-            if (str.type == .Cole) comptime Comptime.Folder.Builtin.Type("[]u8")
-            else try self.registerType(.{
-                .Pointer = .{
-                    .mutable = false,
-                    .child = comptime Comptime.Folder.Builtin.Type("c_char"),
-                    .size = .C,
-                }
-            }),
+        .String => |str| if (str.type == .Cole) comptime Comptime.Folder.Builtin.Type("[]u8") else try self.registerType(.{ .Pointer = .{
+            .mutable = false,
+            .child = comptime Comptime.Folder.Builtin.Type("c_char"),
+            .size = .C,
+        } }),
     };
 
     return self.coerce(expected, valType);
@@ -1446,12 +1388,7 @@ pub fn typecheckExpressionList(self: *Typechecker, extra: defines.OpaquePtr, _ma
         .end = ast.extra[extra + 1],
     };
 
-    if (
-        range.len() == 0
-        and (
-            (maybeExpected orelse (comptime Comptime.Folder.Builtin.Type("void"))) == (comptime Comptime.Folder.Builtin.Type("void"))
-        )
-    ) {
+    if (range.len() == 0 and ((maybeExpected orelse (comptime Comptime.Folder.Builtin.Type("void"))) == (comptime Comptime.Folder.Builtin.Type("void")))) {
         return comptime Comptime.Folder.Builtin.Type("void");
     }
 
@@ -1459,16 +1396,13 @@ pub fn typecheckExpressionList(self: *Typechecker, extra: defines.OpaquePtr, _ma
         if (maybeExpected) |expected|
             if (range.len() == 1) switch (self.typeTable.get(expected)) {
                 .Type, .Struct, .Enum, .Union, .Array => return self.typecheckExpressionListRange(range, expected),
-                .Pointer => |ptr| return
-                    if (ptr.size == .Slice and !self.singleItemConverts(ast.extra[range.at(0)], expected))
-                        self.typecheckExpressionListRange(range, expected)
-                    else
-                        self.typecheckExpression(ast.extra[range.at(0)], expected),
+                .Pointer => |ptr| return if (ptr.size == .Slice and !self.singleItemConverts(ast.extra[range.at(0)], expected))
+                    self.typecheckExpressionListRange(range, expected)
+                else
+                    self.typecheckExpression(ast.extra[range.at(0)], expected),
                 else => return self.typecheckExpression(ast.extra[range.at(0)], expected),
-            }
-            else expected
-        else if (range.len() == 1) return self.typecheckExpression(ast.extra[range.at(0)], maybeExpected)
-        else {
+            } else expected
+        else if (range.len() == 1) return self.typecheckExpression(ast.extra[range.at(0)], maybeExpected) else {
             self.report("Couldn't infer the type of expression list.", .{});
             return Error.InferenceError;
         };
@@ -1507,11 +1441,9 @@ pub fn typecheckExpressionListRange(self: *Typechecker, range: defines.Range, ex
                     range.len(),
                 });
                 return Error.InitializerCountMismatch;
-            }
-            else if (ptr.size == .Slice) {
+            } else if (ptr.size == .Slice) {
                 try self.typecheckSliceInitialization(ast, &ptr, range);
-            }
-            else {
+            } else {
                 _ = try self.typecheckExpression(ast.extra[range.at(0)], expected);
             }
         },
@@ -1520,17 +1452,13 @@ pub fn typecheckExpressionListRange(self: *Typechecker, range: defines.Range, ex
             if (range.len() == 1) {
                 try self.typecheckGeneralInitialization(ast, expected, range);
                 return expected;
-            }
-            else {
+            } else {
                 for (range.start..range.end) |ptr| {
                     _ = try self.expectType(ast.extra[ptr]);
                 }
             }
         },
-        .Noreturn,
-        .Function,
-        .Bool, .Float, .Integer,
-        .ComptimeInt, .ComptimeFloat => {
+        .Noreturn, .Function, .Bool, .Float, .Integer, .ComptimeInt, .ComptimeFloat => {
             if (range.len() != 1) {
                 self.report("Can't initialize '{s}' with {d} values.", .{
                     try self.typeName(self.arena.allocator(), expected),
@@ -1569,8 +1497,7 @@ fn typecheckEnumInitialization(self: *Typechecker, ast: *const Parser.AST, enm: 
             range.len(),
         });
         return Error.ArgumentCountMismatch;
-    }
-    else {
+    } else {
         const rhs = try self.typecheckExpression(ast.extra[range.at(0)], expected);
 
         if (!self.suitable(expected, rhs)) {
@@ -1608,17 +1535,14 @@ fn typecheckStructInitialization(self: *Typechecker, ast: *const Parser.AST, str
                     self.builder.getInternedString(field.name),
                 });
                 return Error.MissingDefaultValue;
-            }
-            else initializerType: {
-                break :initializerType
-                    if (field.isComptime) try self.typecheckValue(try self.folder.eval(
-                        ast.extra[range.at(@intCast(index))],
-                        field.valueType,
-                    ), field.valueType)
-                    else try self.typecheckExpression(
-                        ast.extra[range.at(@intCast(index))],
-                        field.valueType,
-                    );
+            } else initializerType: {
+                break :initializerType if (field.isComptime) try self.typecheckValue(try self.folder.eval(
+                    ast.extra[range.at(@intCast(index))],
+                    field.valueType,
+                ), field.valueType) else try self.typecheckExpression(
+                    ast.extra[range.at(@intCast(index))],
+                    field.valueType,
+                );
             };
 
         if (self.suitable(field.valueType, initializerType)) {
@@ -1643,9 +1567,7 @@ fn typecheckSliceInitialization(self: *Typechecker, ast: *const Parser.AST, arr:
             continue;
         }
 
-        self.report(
-            "Mismatching element types in slice initialization."
-            ++ " Expected '{s}', received '{s}' (at index {d})", .{
+        self.report("Mismatching element types in slice initialization." ++ " Expected '{s}', received '{s}' (at index {d})", .{
             try self.typeName(self.arena.allocator(), arr.child),
             try self.typeName(self.arena.allocator(), item),
             index,
@@ -1670,9 +1592,7 @@ fn typecheckArrayInitialization(self: *Typechecker, ast: *const Parser.AST, arr:
             continue;
         }
 
-        self.report(
-            "Mismatching element types in array initialization."
-            ++ " Expected '{s}', received '{s}' (at index {d})", .{
+        self.report("Mismatching element types in array initialization." ++ " Expected '{s}', received '{s}' (at index {d})", .{
             try self.typeName(self.arena.allocator(), arr.child),
             try self.typeName(self.arena.allocator(), item),
             index,
@@ -1683,7 +1603,7 @@ fn typecheckArrayInitialization(self: *Typechecker, ast: *const Parser.AST, arr:
 
 fn typecheckUnionInitialization(self: *Typechecker, ast: *const Parser.AST, uni: *const Types.Union, range: defines.Range) Error!void {
     if (range.len() != 2) {
-        self.report("Expected a field enum and payload in union initialization.", .{ });
+        self.report("Expected a field enum and payload in union initialization.", .{});
         return Error.InitializerCountMismatch;
     }
 
@@ -1703,12 +1623,10 @@ fn typecheckUnionInitialization(self: *Typechecker, ast: *const Parser.AST, uni:
         else => {
             self.report("Expected field enum of type '{s}', received '{s}' instead.", .{
                 try self.typeName(self.arena.allocator(), uni.tag),
-                try self.typeName(self.arena.allocator(),
-                    try self.typecheckValue(ptr, null)
-                ),
+                try self.typeName(self.arena.allocator(), try self.typecheckValue(ptr, null)),
             });
             return Error.TypeMismatch;
-        }
+        },
     };
 
     const field = uni.fields[findex];
@@ -1719,8 +1637,7 @@ fn typecheckUnionInitialization(self: *Typechecker, ast: *const Parser.AST, uni:
             });
             return Error.MissingDefaultValue;
         }
-    }
-    else {
+    } else {
         _ = try self.typecheckExpression(ast.extra[range.at(1)], field.valueType);
     }
 
@@ -1759,7 +1676,7 @@ pub fn typecheckScoping(self: *Typechecker, expr: defines.ExpressionPtr) Error!T
     const extraPtr: defines.OpaquePtr = ast.expressions.items(.value)[expr];
 
     switch (ast.expressions.get(ast.extra[extraPtr]).type) {
-        .Identifier, .Scoping => { },
+        .Identifier, .Scoping => {},
         else => |t| {
             self.report("Attempt to scope on temporary expression of type '{s}'.", .{
                 @tagName(t),
@@ -1772,16 +1689,12 @@ pub fn typecheckScoping(self: *Typechecker, expr: defines.ExpressionPtr) Error!T
     const lhsType = self.typeTable.get(lhsTypeID);
 
     var member = tokens.get(ast.extra[extraPtr + 1]).lexeme(self.context, self.currentFile);
-    member = std.fmt.allocPrint(self.arena.allocator(),
-        "{s}::{s}", .{
-            self.builder.getInternedString(switch (lhsType) {
-                .Struct => |str| str.name,
-                .Union => |str| str.name,
-                .Enum => |str| str.name,
-                else => return common.debug.NotImplemented(self.context.log, @src()),
-            }),
-            member
-    }) catch return Error.AllocatorFailure;
+    member = std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{ self.builder.getInternedString(switch (lhsType) {
+        .Struct => |str| str.name,
+        .Union => |str| str.name,
+        .Enum => |str| str.name,
+        else => return common.debug.NotImplemented(self.context.log, @src()),
+    }), member }) catch return Error.AllocatorFailure;
 
     var defs: []const Types.FieldInfo = undefined;
     var scope: defines.ScopePtr = undefined;
@@ -1789,7 +1702,7 @@ pub fn typecheckScoping(self: *Typechecker, expr: defines.ExpressionPtr) Error!T
         .Enum => |enm| {
             for (enm.fields) |field| {
                 const lastColon = std.mem.findScalarLast(u8, member, ':');
-                const searchFor = if (lastColon) |lc| member[lc+1..] else member;
+                const searchFor = if (lastColon) |lc| member[lc + 1 ..] else member;
                 if (std.mem.eql(u8, field.name, searchFor)) {
                     return lhsTypeID;
                 }
@@ -1814,20 +1727,14 @@ pub fn typecheckScoping(self: *Typechecker, expr: defines.ExpressionPtr) Error!T
     return self.discoverScopeDef(lhsTypeID, &defs[index], scope, expr);
 }
 
-pub fn discoverScopeDef(
-    self: *Typechecker,
-    from: TypeID,
-    member: *const Types.FieldInfo,
-    scope: defines.ScopePtr,
-    expr: defines.ExpressionPtr
-) Error!TypeID {
+pub fn discoverScopeDef(self: *Typechecker, from: TypeID, member: *const Types.FieldInfo, scope: defines.ScopePtr, expr: defines.ExpressionPtr) Error!TypeID {
     if (!member.public and !self.symbols.canAccess(self.currentScope, scope)) {
         self.report("{s} is inaccessible due to its visibility level.", .{
             self.builder.getInternedString(member.name),
         });
         return Error.AccessSpecifierMismatch;
     }
-    
+
     const decl = self.symbols.lookup.get(.{
         .scope = scope,
         .name = self.builder.getInternedString(member.name),
@@ -1838,10 +1745,7 @@ pub fn discoverScopeDef(
         .expr = expr,
     }, 0), decl) catch return Error.AllocatorFailure;
 
-    if (
-        member.valueType != (comptime Comptime.Folder.Builtin.Type("__incomplete"))
-        and self.folder.getFlag(.InComptimeCall)
-    ) {
+    if (member.valueType != (comptime Comptime.Folder.Builtin.Type("__incomplete")) and self.folder.getFlag(.InComptimeCall)) {
         return member.valueType;
     }
 
@@ -1926,7 +1830,7 @@ pub fn typecheckCall(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpec
 
     if (self.symbols.resolutionMap.get(toKey(.{
         .file = self.currentFile,
-        .expr = ast.extra[extraPtr], 
+        .expr = ast.extra[extraPtr],
     }, 0))) |builtinPtr| blk: {
         const decl = self.symbols.declarations.get(builtinPtr);
 
@@ -1950,8 +1854,7 @@ pub fn typecheckCall(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpec
             return self.typecheckExpressionList(
                 ast.expressions.items(.value)[ast.extra[extraPtr + 1]],
                 switch (self.typeTable.get(typeToInit)) {
-                    .Noreturn, .Any,
-                    .Function, .EnumLiteral => {
+                    .Noreturn, .Any, .Function, .EnumLiteral => {
                         self.report("Given type '{s}' is not initializable.", .{
                             try self.typeName(self.arena.allocator(), typeToInit),
                         });
@@ -1980,33 +1883,27 @@ pub fn typecheckCall(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpec
     };
 
     const exprList = ast.expressions.items(.value)[ast.extra[extraPtr + 1]];
-    const args = ast.extra[
-        ast.extra[exprList]
-        ..
-        ast.extra[exprList + 1]
-    ];
+    const args = ast.extra[ast.extra[exprList]..ast.extra[exprList + 1]];
 
     const member = self.memberCallee(ast.extra[extraPtr]);
 
     const flagged = self.setFlag(.MemberCall, false);
     const start: u32 =
-        if (flagged or member != null) 1
-        else 0;
+        if (flagged or member != null) 1 else 0;
 
     if (member != null and member.?.generic) {
         const m = member.?;
         const declName = self.builder.getInternedString(self.symbols.getDecl(m.decl).name);
 
         if (func.argTypes.len == 0) {
-            self.report("Attempt to call non-member function '{s}'.", .{ declName });
+            self.report("Attempt to call non-member function '{s}'.", .{declName});
             return Error.IllegalSyntax;
         }
 
         const selfType = func.argTypes[0];
         const objType = try self.typecheckExpression(m.object, null);
         const fits =
-            self.suitable(selfType, objType)
-            or switch (self.typeTable.get(objType)) {
+            self.suitable(selfType, objType) or switch (self.typeTable.get(objType)) {
                 .Pointer => |ptr| ptr.size != .Slice and self.suitable(selfType, ptr.child),
                 else => false,
             };
@@ -2033,25 +1930,20 @@ pub fn typecheckCall(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpec
                     const rfunc = self.folder.getValue(f).Function;
                     if (rfunc.defaults[index]) |_| {
                         break :exprType argType;
-                    }
-                    else {
+                    } else {
                         self.report("Attempt to use default argument in function call, when no default value is provided for parameter '{s}'.", .{
                             self.builder.getInternedString(rfunc.args[index]),
                         });
                         return Error.MissingDefaultValue;
                     }
-                }
-                else {
+                } else {
                     self.report("Attempt to use default argument values on indirect function call.", .{});
                     return Error.MissingDefaultValue;
                 }
-            }
-            else try self.typecheckExpression(expr, argType);
+            } else try self.typecheckExpression(expr, argType);
 
         self.assertCanCoerce(argType, exprType) catch {
-            self.report(
-                "Argument type mismatch in function call."
-                ++ " In argument {d}: expected {s}, received {s}", .{
+            self.report("Argument type mismatch in function call." ++ " In argument {d}: expected {s}, received {s}", .{
                 index,
                 try self.typeName(self.arena.allocator(), argType),
                 try self.typeName(self.arena.allocator(), exprType),
@@ -2067,9 +1959,8 @@ pub fn typecheckCall(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpec
         return Error.ArgumentCountMismatch;
     }
 
-    const returnType = 
-        if (func.isComptime) try self.folder.determineComptimeReturnType(func.returnType, ast.extra[extraPtr], args, func.argTypes)
-        else func.returnType;
+    const returnType =
+        if (func.isComptime) try self.folder.determineComptimeReturnType(func.returnType, ast.extra[extraPtr], args, func.argTypes) else func.returnType;
 
     if (returnType == comptime Comptime.Folder.Builtin.Type("noreturn")) {
         _ = self.setFlag(.CoveredAllPaths, true);
@@ -2142,7 +2033,7 @@ pub fn typecheckBuiltinCall(self: *Typechecker, extraPtr: defines.ExpressionPtr,
         BI("unreachable") => return comptime Comptime.Folder.Builtin.Type("noreturn"),
         BI("this") => comptime Comptime.Folder.Builtin.Type("type"),
         BI("isComptime") => comptime Comptime.Folder.Builtin.Type("bool"),
-        BI("field") => self.typecheckFieldBuiltin(extraPtr,  expr),
+        BI("field") => self.typecheckFieldBuiltin(extraPtr, expr),
         BI("c_array") => comptime Comptime.Folder.Builtin.Type("type"),
         BI("newType") => comptime Comptime.Folder.Builtin.Type("type"),
         else => {
@@ -2180,10 +2071,10 @@ pub fn typecheckFieldBuiltin(self: *Typechecker, extraPtr: defines.OpaquePtr, ex
             },
         };
     };
-    
+
     defer _ = self.setFlag(.FieldAccess, true);
     defer _ = self.setFlag(.ConcreteValue, true);
-    
+
     if (from == comptime Comptime.Folder.Builtin.Type("type")) {
         const fromType = try self.expectType(ast.extra[args.at(0)]);
         const fromTypeInfo = self.typeTable.get(fromType);
@@ -2198,9 +2089,9 @@ pub fn typecheckFieldBuiltin(self: *Typechecker, extraPtr: defines.OpaquePtr, ex
                 return Error.IllegalSyntax;
             },
         };
-        
+
         const defIndex = try self.definitionIndex(fromType, try self.builder.internString(field), !std.mem.startsWith(u8, field, self.builder.getInternedString(name)));
-        
+
         const definition = &defs[defIndex];
         return self.discoverScopeDef(
             fromType,
@@ -2209,7 +2100,7 @@ pub fn typecheckFieldBuiltin(self: *Typechecker, extraPtr: defines.OpaquePtr, ex
             exprPtr,
         );
     }
-    
+
     return self.typecheckFieldAccess(from, field, null, exprPtr);
 }
 
@@ -2226,8 +2117,7 @@ pub fn typecheckGetMetadata(self: *Typechecker, extraPtr: defines.OpaquePtr) Err
             args.len(),
         });
         return Error.ArgumentCountMismatch;
-    }
-    else if (ast.expressions.get(ast.extra[args.at(0)]).type != .Identifier) {
+    } else if (ast.expressions.get(ast.extra[args.at(0)]).type != .Identifier) {
         self.report("'getMetadata' expects an identifier as first param, received '{s}'.", .{
             @tagName(ast.expressions.get(ast.extra[args.at(0)]).type),
         });
@@ -2251,14 +2141,12 @@ pub fn typecheckGetMetadata(self: *Typechecker, extraPtr: defines.OpaquePtr) Err
     const metadata = self.getMetadata(decl.node);
 
     if (metadata) |meta| {
-        var fields = self.arena.allocator().alloc(Types.FieldInfo, meta.len)
-            catch return Error.AllocatorFailure;
+        var fields = self.arena.allocator().alloc(Types.FieldInfo, meta.len) catch return Error.AllocatorFailure;
 
         for (meta, 0..) |data, idx| {
             const dataType = try self.typecheckValue(data, null);
 
-            const name = std.fmt.allocPrint(self.arena.allocator(), "_{d}", .{idx})
-                catch return Error.AllocatorFailure;
+            const name = std.fmt.allocPrint(self.arena.allocator(), "_{d}", .{idx}) catch return Error.AllocatorFailure;
 
             fields[idx] = .{
                 .name = try self.builder.internString(name),
@@ -2269,20 +2157,8 @@ pub fn typecheckGetMetadata(self: *Typechecker, extraPtr: defines.OpaquePtr) Err
             };
         }
 
-        return self.registerType(.{
-            .Struct = .{
-                .name = try self.folder.generateRandomName(.Metadata),
-                .fields = fields,
-                .definitions = &.{},
-                .expr = 0,
-                .mutable = false,
-                .scope = 0,
-                .isTuple = true,
-                .source = self.currentFile
-            }
-        });
-    }
-    else {
+        return self.registerType(.{ .Struct = .{ .name = try self.folder.generateRandomName(.Metadata), .fields = fields, .definitions = &.{}, .expr = 0, .mutable = false, .scope = 0, .isTuple = true, .source = self.currentFile } });
+    } else {
         self.report("Given definition '{s}' does not have any metadata attached to it.", .{
             self.builder.getInternedString(decl.name),
         });
@@ -2292,8 +2168,7 @@ pub fn typecheckGetMetadata(self: *Typechecker, extraPtr: defines.OpaquePtr) Err
 
 pub fn typecheckCast(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpected: ?TypeID, unsafe: bool) Error!TypeID {
     const targetType =
-        if (determineExpected(maybeExpected)) |target| target
-        else {
+        if (determineExpected(maybeExpected)) |target| target else {
             self.report("Casting requires a known target type.", .{});
             return Error.InferenceError;
         };
@@ -2309,8 +2184,7 @@ pub fn typecheckCast(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpec
     if (thingToCastRange.len() > 1) {
         self.report("Multi-value type casting is not supported.", .{});
         return Error.NotImplemented;
-    }
-    else if (thingToCastRange.len() == 0) {
+    } else if (thingToCastRange.len() == 0) {
         self.report("Can't cast void.", .{});
         return Error.CastOfIncastableValue;
     }
@@ -2362,7 +2236,7 @@ pub fn typecheckTypeForwarding(self: *Typechecker, extraPtr: defines.OpaquePtr, 
 
     if (determineExpected(maybeExpected)) |expected| {
         if (self.suitable(typeToForward, expected)) {
-            self.report("Reduntant type forwarding in already inferable context.", .{ });
+            self.report("Reduntant type forwarding in already inferable context.", .{});
             return Error.RedundantTypeForwarding;
         }
     }
@@ -2387,7 +2261,7 @@ pub fn typecheckIndexing(self: *Typechecker, extraPtr: defines.OpaquePtr) Error!
 
     // @Note if trying to form an lvalue, maybeIndexable must be a concrete value.
     if (!self.getFlag(.ConcreteValue) and self.getFlag(.LValue)) {
-        self.report("Attempt to form an lvalue by indexing a non-concrete value.", .{ });
+        self.report("Attempt to form an lvalue by indexing a non-concrete value.", .{});
         return Error.UnexpectedRValue;
     }
 
@@ -2423,43 +2297,38 @@ pub fn typecheckIndexing(self: *Typechecker, extraPtr: defines.OpaquePtr) Error!
         .Array => |arr| if (self.folder.attemptEval(ast.extra[extraPtr + 1], null)) |_index| {
             const index = self.folder.getValue(_index).Int;
             if (arr.len <= index) {
-                self.report("Index out of bounds. Size: {d}, Index: {d}.", .{
-                    arr.len,
-                    index
-                });
+                self.report("Index out of bounds. Size: {d}, Index: {d}.", .{ arr.len, index });
                 return Error.IndexOutOfBounds;
             }
         },
-        else => { },
+        else => {},
     }
 
-    return
-        if (lValue) blk: {
-            const child = switch (maybeIndexable) {
-                .Array => |arr| arr.child,
-                .Pointer => |ptr| ptr.child,
-                else => break :blk common.debug.ShouldBeImpossible(self.context.log, @src()),
-            };
-
-            const newPointer = TypeInfo{
-                .Pointer = .{
-                    .mutable = true,
-                    .child = child,
-                    .size = .Single,
-                },
-            };
-
-            break :blk self.registerType(newPointer);
-        }
-        else switch (maybeIndexable) {
+    return if (lValue) blk: {
+        const child = switch (maybeIndexable) {
             .Array => |arr| arr.child,
             .Pointer => |ptr| ptr.child,
-            else => common.debug.ShouldBeImpossible(self.context.log, @src()),
+            else => break :blk common.debug.ShouldBeImpossible(self.context.log, @src()),
         };
+
+        const newPointer = TypeInfo{
+            .Pointer = .{
+                .mutable = true,
+                .child = child,
+                .size = .Single,
+            },
+        };
+
+        break :blk self.registerType(newPointer);
+    } else switch (maybeIndexable) {
+        .Array => |arr| arr.child,
+        .Pointer => |ptr| ptr.child,
+        else => common.debug.ShouldBeImpossible(self.context.log, @src()),
+    };
 }
 
 pub fn instanceDecl(self: *Typechecker, declPtr: defines.DeclPtr) defines.DeclPtr {
-    const scope = self.folder.currentInstantiation orelse return declPtr;
+    const scope = self.folder.currentOwner orelse self.folder.currentInstantiation orelse return declPtr;
     const inst = self.folder.scopeTypes.get(scope) orelse return declPtr;
 
     const decl = self.symbols.getDecl(declPtr);
@@ -2476,7 +2345,9 @@ pub fn instanceDecl(self: *Typechecker, declPtr: defines.DeclPtr) defines.DeclPt
     const tokens = self.context.getTokens(ast.tokens);
     const name = tokens.get(decl.token).lexeme(self.context, self.currentFile);
     const tname = self.builder.getInternedString(switch (self.typeTable.get(inst)) {
-        .Struct => |s| s.name, .Union => |u| u.name, .Enum => |e| e.name,
+        .Struct => |s| s.name,
+        .Union => |u| u.name,
+        .Enum => |e| e.name,
         else => return declPtr,
     });
     const key = std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{ tname, name }) catch return declPtr;
@@ -2490,8 +2361,7 @@ pub fn queueFunction(self: *Typechecker, func: JIR.Function) Error!void {
     if (self.typeTable.get(func.signature).Function.isComptime) return;
     if (self.builder.loweredBodies.contains(func.scope)) return;
 
-    const gop = self.anonQueued.getOrPut(self.arena.allocator(), func.scope)
-        catch return Error.AllocatorFailure;
+    const gop = self.anonQueued.getOrPut(self.arena.allocator(), func.scope) catch return Error.AllocatorFailure;
     if (gop.found_existing) return;
 
     self.anonFunctions.append(self.arena.allocator(), func) catch return Error.AllocatorFailure;
@@ -2499,6 +2369,10 @@ pub fn queueFunction(self: *Typechecker, func: JIR.Function) Error!void {
 
 pub fn lowerFunction(self: *Typechecker, function: JIR.Function, token: ?defines.TokenPtr) Error!void {
     var func = function;
+
+    const prevOwner = self.folder.currentOwner;
+    self.folder.currentOwner = self.folder.methodOwners.get(function.scope);
+    defer self.folder.currentOwner = prevOwner;
 
     const sign = self.typeTable.get(func.signature).Function;
     const returnType = sign.returnType;
@@ -2524,18 +2398,14 @@ pub fn lowerFunction(self: *Typechecker, function: JIR.Function, token: ?defines
         defer _ = self.setFlag(.CoveredAllPaths, pc);
 
         try self.typecheckStatement(func.body, returnType);
-        if (!(
-            self.typeTable.get(returnType).isZeroBit()
-            or self.getFlag(.CoveredAllPaths)
-        )) {
+        if (!(self.typeTable.get(returnType).isZeroBit() or self.getFlag(.CoveredAllPaths))) {
             self.report("Function with return type '{s}' does not return a value in all code paths.", .{
                 try self.typeName(self.arena.allocator(), returnType),
             });
             return Error.UncoveredCodePath;
         }
 
-        self.typecheckedBodies.put(self.arena.allocator(), (@as(u128, func.source) << 64) | (@as(u128, func.body) << 32) | self.folder.instKey(), {})
-            catch return Error.AllocatorFailure;
+        self.typecheckedBodies.put(self.arena.allocator(), (@as(u128, func.source) << 64) | (@as(u128, func.body) << 32) | self.folder.instKey(), {}) catch return Error.AllocatorFailure;
     }
 
     const prt = self.lowerer.lastReturnType;
@@ -2556,12 +2426,10 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
     var decl = self.symbols.declarations.get(declPtr);
 
     if (decl.kind == .Builtin) {
-        return if (Comptime.Folder.Builtin.isBuiltinType(decl.type)) comptime Comptime.Folder.Builtin.Type("type")
-        else switch (decl.type) {
+        return if (Comptime.Folder.Builtin.isBuiltinType(decl.type)) comptime Comptime.Folder.Builtin.Type("type") else switch (decl.type) {
             BuiltinIndex("default") => blk: {
                 const expected =
-                    if (determineExpected(maybeExpected)) |expected| expected
-                    else {
+                    if (determineExpected(maybeExpected)) |expected| expected else {
                         self.report("Unable to resolve the type of default value.", .{});
                         return Error.MissingTypeSpecifier;
                     };
@@ -2625,10 +2493,7 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
                 return Error.DependencyCycle;
             },
             .NotChecked => {
-                if (
-                    decl.kind == .Capture
-                    and isPresent.value_ptr.result != comptime Comptime.Folder.Builtin.Type("__incomplete")
-                ) {
+                if (decl.kind == .Capture and isPresent.value_ptr.result != comptime Comptime.Folder.Builtin.Type("__incomplete")) {
                     return isPresent.value_ptr.result;
                 }
             },
@@ -2658,17 +2523,19 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
 
             const namespace =
                 // @Note parent will rename this decl later anyway.
-                if (decl.topLevel) self.modules.modules.get(self.symbols.scopes.items(.module)[decl.scope]).name
-                else null;
+                if (decl.topLevel) self.modules.modules.get(self.symbols.scopes.items(.module)[decl.scope]).name else null;
 
             const newName =
-                if (self.hasMetadata(decl.node, "@extern")) symName
-                else std.fmt.allocPrint(self.arena.allocator(), "{s}{s}{s}", .{
+                if (self.hasMetadata(decl.node, "@extern")) symName else std.fmt.allocPrint(self.arena.allocator(), "{s}{s}{s}", .{
                     namespace orelse "",
                     if (namespace) |_| "::" else "",
                     symName,
                 }) catch return Error.AllocatorFailure;
-            const new = try self.builder.internString(newName);
+
+            // Every instance of a generic type emits its own statics, so their
+            // symbols must differ even if the instance is never bound to a name.
+            const isStatic = self.folder.scopeTypes.contains(decl.scope) and !self.hasMetadata(decl.node, "@extern") and !self.hasMetadata(decl.node, "@export");
+            const new = try self.builder.internString(if (!isStatic) newName else std.fmt.allocPrint(self.arena.allocator(), "{s}__{d}", .{ newName, decl.scope }) catch return Error.AllocatorFailure);
 
             break :res new;
         },
@@ -2713,14 +2580,7 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
     // @Note preventing the caching of declarations when inside a comptime call.
     // Since they'll get their own declarations and scopes, it is fine.
     const instanceDependent =
-        self.folder.getFlag(.InComptimeCall)
-        or decl.kind == .Parameter
-        or decl.kind == .Capture
-        or (self.unrollKey != 0 and !decl.topLevel)
-        or (
-            self.folder.currentInstantiation != null
-            and !decl.topLevel
-        );
+        self.folder.getFlag(.InComptimeCall) or decl.kind == .Parameter or decl.kind == .Capture or (self.unrollKey != 0 and !decl.topLevel) or (self.folder.currentInstantiation != null and !decl.topLevel);
 
     const finalStatus: @TypeOf(isPresent.value_ptr.status) = if (instanceDependent) .NotChecked else .Checked;
 
@@ -2786,21 +2646,19 @@ fn nameMemberFunction(self: *Typechecker, decl: *const Resolver.Declaration, nam
 
     const tokens = self.context.getTokens(self.currentFile);
     const memberName = tokens.get(decl.token).lexeme(self.context, self.currentFile);
-    const full = std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{ ownerName, memberName })
-        catch return Error.AllocatorFailure;
-        
+    const full = std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{ ownerName, memberName }) catch return Error.AllocatorFailure;
+
     try self.builder.modifyInternedString(name, full);
 }
 
 pub fn typecheckFieldAccess(self: *Typechecker, on: TypeID, field: []const u8, parent: ?TypeID, expr: defines.ExpressionPtr) Error!TypeID {
-    const objectType = self.typeTable.get(on); 
-    
+    const objectType = self.typeTable.get(on);
+
     switch (objectType) {
         .Pointer => |ptr| if (ptr.size == .Slice) {
             if (std.mem.eql(u8, field, "len")) {
                 return comptime Comptime.Folder.Builtin.Type("u32");
-            }
-            else if (std.mem.eql(u8, field, "ptr")) {
+            } else if (std.mem.eql(u8, field, "ptr")) {
                 return self.registerType(.{
                     .Pointer = .{
                         .size = .C,
@@ -2813,8 +2671,7 @@ pub fn typecheckFieldAccess(self: *Typechecker, on: TypeID, field: []const u8, p
         .Array => |arr| {
             if (std.mem.eql(u8, field, "len")) {
                 return comptime Comptime.Folder.Builtin.Type("u32");
-            }
-            else if (std.mem.eql(u8, field, "ptr")) {
+            } else if (std.mem.eql(u8, field, "ptr")) {
                 return self.registerType(.{
                     .Pointer = .{
                         .size = .C,
@@ -2824,7 +2681,7 @@ pub fn typecheckFieldAccess(self: *Typechecker, on: TypeID, field: []const u8, p
                 });
             }
         },
-        else => { },
+        else => {},
     }
 
     const member = try self.builder.internString(field);
@@ -2836,26 +2693,23 @@ pub fn typecheckFieldAccess(self: *Typechecker, on: TypeID, field: []const u8, p
             .Single, .C => switch (self.typeTable.get(ptr.child)) {
                 .Struct, .Union => return self.typecheckFieldAccess(ptr.child, field, on, expr),
                 .Pointer => |childPtr| switch (childPtr.size) {
-                    .Slice => 
-                        if (std.mem.eql(u8, field, "len")) {
-                            return comptime Comptime.Folder.Builtin.Type("u32");
-                        }
-                        else if (std.mem.eql(u8, field, "ptr")) {
-                            return self.registerType(.{
-                                .Pointer = .{
-                                    .size = .C,
-                                    .mutable = childPtr.mutable,
-                                    .child = childPtr.child,
-                                },
-                            });
-                        }
-                        else {
-                            self.report("Couldn't find field '{s}' in type '{s}'.", .{
-                                field,
-                                try self.typeName(self.arena.allocator(), on),
-                            });
-                            return Error.FieldNotFound;
-                        },
+                    .Slice => if (std.mem.eql(u8, field, "len")) {
+                        return comptime Comptime.Folder.Builtin.Type("u32");
+                    } else if (std.mem.eql(u8, field, "ptr")) {
+                        return self.registerType(.{
+                            .Pointer = .{
+                                .size = .C,
+                                .mutable = childPtr.mutable,
+                                .child = childPtr.child,
+                            },
+                        });
+                    } else {
+                        self.report("Couldn't find field '{s}' in type '{s}'.", .{
+                            field,
+                            try self.typeName(self.arena.allocator(), on),
+                        });
+                        return Error.FieldNotFound;
+                    },
                     else => {
                         self.report("Couldn't find field '{s}' in type '{s}'.", .{
                             field,
@@ -2864,26 +2718,23 @@ pub fn typecheckFieldAccess(self: *Typechecker, on: TypeID, field: []const u8, p
                         return Error.FieldNotFound;
                     },
                 },
-                .Array => |arr| 
-                    if (std.mem.eql(u8, field, "len")) {
-                        return comptime Comptime.Folder.Builtin.Type("u32");
-                    }
-                    else if (std.mem.eql(u8, field, "ptr")) {
-                        return self.registerType(.{
-                            .Pointer = .{
-                                .size = .C,
-                                .mutable = arr.mutable,
-                                .child = arr.child,
-                            },
-                        });
-                    }
-                    else {
-                        self.report("Couldn't find field '{s}' in type '{s}'.", .{
-                            field,
-                            try self.typeName(self.arena.allocator(), on),
-                        });
-                        return Error.FieldNotFound;
-                    },
+                .Array => |arr| if (std.mem.eql(u8, field, "len")) {
+                    return comptime Comptime.Folder.Builtin.Type("u32");
+                } else if (std.mem.eql(u8, field, "ptr")) {
+                    return self.registerType(.{
+                        .Pointer = .{
+                            .size = .C,
+                            .mutable = arr.mutable,
+                            .child = arr.child,
+                        },
+                    });
+                } else {
+                    self.report("Couldn't find field '{s}' in type '{s}'.", .{
+                        field,
+                        try self.typeName(self.arena.allocator(), on),
+                    });
+                    return Error.FieldNotFound;
+                },
                 else => {
                     self.report("Couldn't find field '{s}' in type '{s}'.", .{
                         field,
@@ -2891,7 +2742,6 @@ pub fn typecheckFieldAccess(self: *Typechecker, on: TypeID, field: []const u8, p
                     });
                     return Error.FieldNotFound;
                 },
-
             },
             else => {
                 self.report("Couldn't find field '{s}' in type '{s}'.", .{
@@ -2910,8 +2760,7 @@ pub fn typecheckFieldAccess(self: *Typechecker, on: TypeID, field: []const u8, p
         },
     };
 
-    const index = (try self.tryGetFieldIndex(on, member))
-        orelse return self.typecheckMemberAccess(on, member, parent, expr);
+    const index = (try self.tryGetFieldIndex(on, member)) orelse return self.typecheckMemberAccess(on, member, parent, expr);
     return fields[index].valueType;
 }
 
@@ -2973,7 +2822,7 @@ pub fn typecheckMemberAccess(self: *Typechecker, on: TypeID, member: defines.Str
                 try self.typeName(undefined, on),
             });
             return Error.MissingDefinition;
-        }
+        },
     };
 
     const index = try self.definitionIndex(on, member, true);
@@ -2984,7 +2833,8 @@ pub fn typecheckMemberAccess(self: *Typechecker, on: TypeID, member: defines.Str
     const generic =
         if (self.symbols.lookup.get(.{ .scope = scope, .name = self.builder.getInternedString(def.name) })) |decl|
             self.isGenericMember(decl)
-        else false;
+        else
+            false;
 
     if (defTypeInfo != .Function) {
         self.report("Attempt to access non member function definition '{s}' of type '{s}'. Use scoping instead.", .{
@@ -2992,22 +2842,15 @@ pub fn typecheckMemberAccess(self: *Typechecker, on: TypeID, member: defines.Str
             try self.typeName(undefined, on),
         });
         return Error.IllegalSyntax;
-    }
-    else if (generic) {
+    } else if (generic) {
         return defType;
-    }
-    else if (defTypeInfo.Function.argTypes.len == 0) {
+    } else if (defTypeInfo.Function.argTypes.len == 0) {
         self.report("Attempt to call non-member function '{s}' of type '{s}'.", .{
             self.builder.getInternedString(def.name),
             try self.typeName(undefined, on),
         });
         return Error.IllegalSyntax;
-    }
-    else if (
-        !self.suitable(defTypeInfo.Function.argTypes[0], on)
-        and !self.suitable(defTypeInfo.Function.argTypes[0], parent orelse on)
-    )
-    {
+    } else if (!self.suitable(defTypeInfo.Function.argTypes[0], on) and !self.suitable(defTypeInfo.Function.argTypes[0], parent orelse on)) {
         self.report("Argument type mismatch in member function call to member function '{s}' of type '{s}': expected '{s}', received '{s}'.", .{
             self.builder.getInternedString(def.name),
             try self.typeName(undefined, on),
@@ -3038,7 +2881,7 @@ pub fn typecheckDot(self: *Typechecker, extraPtr: defines.OpaquePtr, expr: defin
             const objectTypeID = try self.typecheckExpression(objectExprPtr, null);
 
             if (!self.getFlag(.ConcreteValue)) {
-                self.report("Attempt to take the address of non-concrete value.", .{ });
+                self.report("Attempt to take the address of non-concrete value.", .{});
                 return Error.AddressOfTemporaryValue;
             }
 
@@ -3063,17 +2906,17 @@ pub fn typecheckDot(self: *Typechecker, extraPtr: defines.OpaquePtr, expr: defin
                             try self.typeName(self.arena.allocator(), objectTypeID),
                         });
                         return Error.DereferenceOfSliceType;
-                    }
+                    },
                 },
                 else => {
                     self.report("Attempt to dereference a non-pointer value of type '{s}'", .{
                         try self.typeName(self.arena.allocator(), objectTypeID),
                     });
                     return Error.DereferenceOfNonPointerValue;
-                }
+                },
             }
         },
-        else => { },
+        else => {},
     }
 
     const objectTypeID = try self.typecheckExpression(objectExprPtr, null);
@@ -3087,20 +2930,15 @@ pub fn applyMark(self: *Typechecker, ptr: defines.ExpressionPtr, extraPtr: defin
     const ast = self.context.getAST(self.currentFile);
 
     const marks = defines.Range{
-        .start = ast.extra[extraPtr], 
-        .end = ast.extra[extraPtr + 1], 
+        .start = ast.extra[extraPtr],
+        .end = ast.extra[extraPtr + 1],
     };
 
     const metadata =
-        if (self.getMetadata(ptr)) |meta| @constCast(meta)
-        else self.arena.allocator().alloc(Comptime.Value.Ptr, marks.len())
-            catch return Error.AllocatorFailure;
+        if (self.getMetadata(ptr)) |meta| @constCast(meta) else self.arena.allocator().alloc(Comptime.Value.Ptr, marks.len()) catch return Error.AllocatorFailure;
 
     for (0..marks.len()) |index| {
-        const meta = self.folder.attemptEval(
-            ast.extra[marks.at(@intCast(index))],
-            comptime Comptime.Folder.Builtin.Type("__builtin_metadata")
-        );
+        const meta = self.folder.attemptEval(ast.extra[marks.at(@intCast(index))], comptime Comptime.Folder.Builtin.Type("__builtin_metadata"));
 
         metadata[index] = if (meta) |m| m else try self.folder.eval(ast.extra[marks.at(@intCast(index))], null);
     }
@@ -3110,12 +2948,7 @@ pub fn applyMark(self: *Typechecker, ptr: defines.ExpressionPtr, extraPtr: defin
     try self.setMetadata(ptr, metadata);
 }
 
-pub fn typecheckMark(
-    self: *Typechecker,
-    ptr: defines.ExpressionPtr,
-    extraPtr: defines.OpaquePtr,
-    maybeExpected: ?TypeID
-) Error!TypeID {
+pub fn typecheckMark(self: *Typechecker, ptr: defines.ExpressionPtr, extraPtr: defines.OpaquePtr, maybeExpected: ?TypeID) Error!TypeID {
     try self.applyMark(ptr, extraPtr);
     const ast = self.context.getAST(self.currentFile);
     const marked = ast.extra[extraPtr + 2];
@@ -3128,12 +2961,10 @@ pub fn typecheckSlicing(self: *Typechecker, extraPtr: defines.OpaquePtr) Error!T
     const maybeSliceableType = try self.typecheckExpression(ast.extra[extraPtr], null);
     const maybeSliceable = self.typeTable.get(maybeSliceableType);
     const resultType = switch (maybeSliceable) {
-        .Array => |arr|
-            if (arr.isCStyle) {
-                self.report("Attempt to slice c-style array.", .{});
-                return Error.IllegalSlicing;
-            }
-            else try self.registerType(.{
+        .Array => |arr| if (arr.isCStyle) {
+            self.report("Attempt to slice c-style array.", .{});
+            return Error.IllegalSlicing;
+        } else try self.registerType(.{
             .Pointer = .{
                 .size = .Slice,
                 .mutable = arr.mutable,
@@ -3200,7 +3031,7 @@ pub fn typecheckSlicing(self: *Typechecker, extraPtr: defines.OpaquePtr) Error!T
 pub fn typecheckBinary(self: *Typechecker, extraPtr: defines.OpaquePtr, _: ?TypeID) Error!TypeID {
     const ast = self.context.getAST(self.currentFile);
 
-    const operator: Lexer.TokenType = @enumFromInt(ast.extra[extraPtr + 1]);
+    const operator: Lexer.TokenType = @fromBackingInt(@intCast(ast.extra[extraPtr + 1]));
 
     const lhs = try self.typecheckExpression(ast.extra[extraPtr], null);
     const rhs = try self.typecheckExpression(ast.extra[extraPtr + 2], lhs);
@@ -3325,34 +3156,31 @@ pub fn typecheckBinary(self: *Typechecker, extraPtr: defines.OpaquePtr, _: ?Type
 pub fn typecheckUnary(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpected: ?TypeID) Error!TypeID {
     const ast = self.context.getAST(self.currentFile);
 
-    const token: Lexer.TokenType = @enumFromInt(ast.extra[extraPtr]);
+    const token: Lexer.TokenType = @fromBackingInt(@intCast(ast.extra[extraPtr]));
     const rhsType = try self.typecheckExpression(ast.extra[extraPtr + 1], maybeExpected);
     const rhs = self.typeTable.get(rhsType);
 
     return switch (token) {
         .Minus => switch (rhs) {
             .ComptimeFloat, .Float, .ComptimeInt => rhsType,
-            else =>
-                if (self.isInt(rhsType))
-                    if (!self.isSigned(rhsType)) {
-                        self.report("Negation of unsigned integer type '{s}' is not allowed.", .{
-                            try self.typeName(self.arena.allocator(), rhsType),
-                        });
-                        return Error.NegationOfUnsigned;
-                    }
-                    else if (try self.sizeOf(rhsType) == 0) {
-                        self.report("Pointless negation of zero-sized integer type '{s}'.", .{
-                            try self.typeName(self.arena.allocator(), rhsType),
-                        });
-                        return Error.OperationOnZeroBitSize;
-                    }
-                    else rhsType
-                else {
-                    self.report("Attempt to negate non-numeric type '{s}'.", .{
+            else => if (self.isInt(rhsType))
+                if (!self.isSigned(rhsType)) {
+                    self.report("Negation of unsigned integer type '{s}' is not allowed.", .{
                         try self.typeName(self.arena.allocator(), rhsType),
                     });
-                    return Error.ArithmeticOnNonNumericType;
-                },
+                    return Error.NegationOfUnsigned;
+                } else if (try self.sizeOf(rhsType) == 0) {
+                    self.report("Pointless negation of zero-sized integer type '{s}'.", .{
+                        try self.typeName(self.arena.allocator(), rhsType),
+                    });
+                    return Error.OperationOnZeroBitSize;
+                } else rhsType
+            else {
+                self.report("Attempt to negate non-numeric type '{s}'.", .{
+                    try self.typeName(self.arena.allocator(), rhsType),
+                });
+                return Error.ArithmeticOnNonNumericType;
+            },
         },
         .Bang => switch (rhs) {
             .Bool => rhsType,
@@ -3363,14 +3191,12 @@ pub fn typecheckUnary(self: *Typechecker, extraPtr: defines.OpaquePtr, maybeExpe
                 return Error.LogicOnNonBooleanType;
             },
         },
-        .Tilde =>
-            if (self.isInt(rhsType)) rhsType
-            else {
-                self.report("Attempt to use bitwise not '~' operator on non-numeric type '{s}'.", .{
-                    try self.typeName(self.arena.allocator(), rhsType),
-                });
-                return Error.BitwiseOnUnsupportedType;
-            },
+        .Tilde => if (self.isInt(rhsType)) rhsType else {
+            self.report("Attempt to use bitwise not '~' operator on non-numeric type '{s}'.", .{
+                try self.typeName(self.arena.allocator(), rhsType),
+            });
+            return Error.BitwiseOnUnsupportedType;
+        },
         else => common.debug.ShouldBeImpossible(self.context.log, @src()),
     };
 }
@@ -3383,7 +3209,7 @@ pub fn typecheckSwitchExpression(self: *Typechecker, extraPtr: defines.OpaquePtr
     const itemType = self.typeTable.get(itemTypeID);
 
     switch (itemType) {
-        .Enum => { },
+        .Enum => {},
         .Union => |uni| if (!uni.isTagged) {
             self.report("Can't switch on untagged union type '{s}'.", .{
                 try self.typeName(self.arena.allocator(), itemTypeID),
@@ -3395,7 +3221,7 @@ pub fn typecheckSwitchExpression(self: *Typechecker, extraPtr: defines.OpaquePtr
                 try self.typeName(self.arena.allocator(), itemTypeID),
             });
             return Error.SwitchOnNonSwitchableValue;
-        }
+        },
     }
 
     const range = defines.Range{
@@ -3427,8 +3253,7 @@ fn typecheckSwitchOnUnion(
 
     const tag = self.typeTable.get(uni.tag).Enum;
 
-    var fieldMap = std.DynamicBitSet.initEmpty(bufferAllocator.allocator(), tag.fields.len)
-        catch return common.debug.ShouldBeImpossible(self.context.log, @src());
+    var fieldMap = std.DynamicBitSet.initEmpty(bufferAllocator.allocator(), tag.fields.len) catch return common.debug.ShouldBeImpossible(self.context.log, @src());
 
     const liveTag: ?u32 = if (comptimeItem) |p| switch (self.folder.getValue(p)) {
         .Union => |u| @intCast(u.Tag),
@@ -3440,13 +3265,13 @@ fn typecheckSwitchOnUnion(
     var case = range.start;
     while (case < range.end) : (case += 4) {
         if (fieldMap.count() == fieldMap.capacity()) {
-            self.report("Unreachable switch case.", .{ });
+            self.report("Unreachable switch case.", .{});
             return Error.UnreachableCodePath;
         }
 
         var labelIdx: ?usize = null;
         const caseLabel = ast.extra[case];
-        const fieldName = 
+        const fieldName =
             if (caseLabel == 0) blk: {
                 fieldMap.setRangeValue(.{
                     .start = 0,
@@ -3454,8 +3279,7 @@ fn typecheckSwitchOnUnion(
                 }, true);
 
                 break :blk "else";
-            }
-            else blk: {
+            } else blk: {
                 const fieldPtr = try self.folder.eval(caseLabel, uni.tag);
                 const field = self.folder.getValue(fieldPtr);
 
@@ -3466,7 +3290,7 @@ fn typecheckSwitchOnUnion(
                             try self.typeName(self.arena.allocator(), try self.typecheckValue(fieldPtr, itemTypeID)),
                         });
                         return Error.InvalidSwitchCase;
-                    }
+                    },
                 };
 
                 if (fieldMap.isSet(enumeration)) {
@@ -3491,8 +3315,7 @@ fn typecheckSwitchOnUnion(
         defer self.currentScope = prev;
 
         const hasCapture = ast.extra[case + 1] == 1;
-        if (hasCapture)
-        {
+        if (hasCapture) {
             const firstCapture = ast.extra[case + 2];
 
             const captureDecl = self.symbols.findDecl(.{
@@ -3502,15 +3325,13 @@ fn typecheckSwitchOnUnion(
 
             const field = try self.builder.internString(fieldName);
             const captureType = uni.fields[
-                self.fieldIndex(itemTypeID, field)
-                    catch return common.debug.ShouldBeImpossible(self.context.log, @src())
+                self.fieldIndex(itemTypeID, field) catch return common.debug.ShouldBeImpossible(self.context.log, @src())
             ].valueType;
 
             _ = try self.declareCapture(captureDecl, captureType);
 
             if (comptimeItem) |p| switch (self.folder.getValue(p)) {
-                .Union => |u| self.folder.declCache.put(self.folder.arena.allocator(), (@as(u64, captureDecl) << 32) | self.folder.instKey(), u.Value)
-                    catch return Error.AllocatorFailure,
+                .Union => |u| self.folder.declCache.put(self.folder.arena.allocator(), (@as(u64, captureDecl) << 32) | self.folder.instKey(), u.Value) catch return Error.AllocatorFailure,
                 else => {},
             };
         }
@@ -3528,8 +3349,7 @@ fn typecheckSwitchOnUnion(
         expected = expected orelse branchType;
 
         if (!self.suitable(expected.?, branchType)) {
-            self.report(
-                "Diverging result types '{s}' and '{s}' in switch expression case '{s}'.", .{
+            self.report("Diverging result types '{s}' and '{s}' in switch expression case '{s}'.", .{
                 try self.typeName(self.arena.allocator(), expected.?),
                 try self.typeName(self.arena.allocator(), branchType),
                 fieldName,
@@ -3572,8 +3392,7 @@ fn typecheckSwitchOnEnum(
     var fieldBuffer: [512]u32 = undefined;
     var bufferAllocator = std.heap.FixedBufferAllocator.init(@ptrCast(&fieldBuffer));
 
-    var fieldMap = std.DynamicBitSet.initEmpty(bufferAllocator.allocator(), enm.fields.len)
-        catch return common.debug.ShouldBeImpossible(self.context.log, @src());
+    var fieldMap = std.DynamicBitSet.initEmpty(bufferAllocator.allocator(), enm.fields.len) catch return common.debug.ShouldBeImpossible(self.context.log, @src());
 
     const liveTag: ?u32 = if (comptimeItem) |p| switch (self.folder.getValue(p)) {
         .Enum => |e| @intCast(e.Value),
@@ -3585,13 +3404,13 @@ fn typecheckSwitchOnEnum(
     var case = range.start;
     while (case < range.end) : (case += 4) {
         if (fieldMap.count() == fieldMap.capacity()) {
-            self.report("Unreachable switch case.", .{ });
+            self.report("Unreachable switch case.", .{});
             return Error.UnreachableCodePath;
         }
 
         var labelIdx: ?usize = null;
         const caseLabel = ast.extra[case];
-        const field = 
+        const field =
             if (caseLabel == 0) blk: {
                 fieldMap.setRangeValue(.{
                     .start = 0,
@@ -3599,8 +3418,7 @@ fn typecheckSwitchOnEnum(
                 }, true);
 
                 break :blk "else";
-            }
-            else blk: {
+            } else blk: {
                 const fieldPtr = try self.folder.eval(caseLabel, itemTypeID);
                 const field = self.folder.getValue(fieldPtr);
 
@@ -3611,7 +3429,7 @@ fn typecheckSwitchOnEnum(
                             try self.typeName(self.arena.allocator(), try self.typecheckValue(fieldPtr, itemTypeID)),
                         });
                         return Error.InvalidSwitchCase;
-                    }
+                    },
                 };
 
                 if (fieldMap.isSet(enumeration)) {
@@ -3651,8 +3469,7 @@ fn typecheckSwitchOnEnum(
         expected = expected orelse branchType;
 
         if (!self.suitable(expected.?, branchType)) {
-            self.report(
-                "Diverging result types '{s}' and '{s}' in switch expression case '{s}'.", .{
+            self.report("Diverging result types '{s}' and '{s}' in switch expression case '{s}'.", .{
                 try self.typeName(self.arena.allocator(), expected.?),
                 try self.typeName(self.arena.allocator(), branchType),
                 field,
@@ -3724,12 +3541,11 @@ pub fn registerType(self: *Typechecker, _newType: TypeInfo) Error!TypeID {
                 if (newMut == candidateMutable) {
                     return candidate;
                 }
-            } else |_| { }
+            } else |_| {}
         }
     }
 
-    const isPresent = self.typeMap.getOrPutContext(self.arena.allocator(), newType, .{ .typeTable = &self.typeTable })
-        catch return Error.AllocatorFailure;
+    const isPresent = self.typeMap.getOrPutContext(self.arena.allocator(), newType, .{ .typeTable = &self.typeTable }) catch return Error.AllocatorFailure;
 
     if (!isPresent.found_existing) {
         const typeID = try self.typeTable.addOne(self.arena.allocator());
@@ -3746,7 +3562,7 @@ pub fn registerType(self: *Typechecker, _newType: TypeInfo) Error!TypeID {
             .Enum => {
                 newType.Enum.name = name orelse newType.Enum.name;
             },
-            else => { },
+            else => {},
         }
 
         self.typeTable.set(typeID, newType);
@@ -3806,9 +3622,8 @@ pub fn assertCastable(self: *Typechecker, from: TypeID, to: TypeID, unsafe: bool
     const toType = self.typeTable.get(to);
 
     switch (to) {
-        comptime Comptime.Folder.Builtin.Type("any"),
-        comptime Comptime.Folder.Builtin.Type("mut any") => return Error.InferenceError,
-        else => { },
+        comptime Comptime.Folder.Builtin.Type("any"), comptime Comptime.Folder.Builtin.Type("mut any") => return Error.InferenceError,
+        else => {},
     }
 
     if (from == to) {
@@ -3824,38 +3639,20 @@ pub fn assertCastable(self: *Typechecker, from: TypeID, to: TypeID, unsafe: bool
             else => try functional.throwIf(!self.isInt(to), Error.IncompatibleTypes),
         },
         .CChar, .CUChar, .CUInt, .CInt, .CLong, .CShort, .CUShort, .CULong, .CSize => switch (toType) {
-            .Integer => |toInt| try functional.throwIf(
-                if (unsafe) !self.isInt(to) and !self.isCPtr(to)
-                else toInt.size < try self.sizeOf(to),
-                Error.SizeMismatch
-            ),
-            else => try functional.throwIf(
-                !self.isInt(to)
-                and !self.isFloat(to)
-                and toType != .Bool
-                and toType != .Enum,
-                Error.IncompatibleTypes
-            ),
+            .Integer => |toInt| try functional.throwIf(if (unsafe) !self.isInt(to) and !self.isCPtr(to) else toInt.size < try self.sizeOf(to), Error.SizeMismatch),
+            else => try functional.throwIf(!self.isInt(to) and !self.isFloat(to) and toType != .Bool and toType != .Enum, Error.IncompatibleTypes),
         },
         .Union, .Struct => try self.assertStructurallyIdentical(from, to),
         .Bool => switch (toType) {
             .Integer => |int| try functional.throwIf(int.size <= 0, Error.SizeMismatch),
-            else => try functional.throwIf(!self.isInt(to), Error.IncompatibleTypes)
+            else => try functional.throwIf(!self.isInt(to), Error.IncompatibleTypes),
         },
-        .ComptimeInt => try functional.throwIf(
-            !self.isInt(to)
-            and !self.isFloat(to)
-            and !(unsafe and self.isCPtr(to))
-            and toType != .Enum, Error.IncompatibleTypes),
+        .ComptimeInt => try functional.throwIf(!self.isInt(to) and !self.isFloat(to) and !(unsafe and self.isCPtr(to)) and toType != .Enum, Error.IncompatibleTypes),
         .ComptimeFloat => try functional.throwIf(!self.isFloat(to) and !self.isInt(to), Error.IncompatibleTypes),
         .Integer => |fromInt| switch (toType) {
-            .Integer => |toInt| try functional.throwIf(
-                if (unsafe) !self.isInt(to) and !self.isCPtr(to)
-                else !toInt.canContain(fromInt),
-                Error.SizeMismatch
-            ),
+            .Integer => |toInt| try functional.throwIf(if (unsafe) !self.isInt(to) and !self.isCPtr(to) else !toInt.canContain(fromInt), Error.SizeMismatch),
             .Enum => try functional.throwIf(fromInt.size > 32, Error.IncompatibleTypes),
-            else => try functional.throwIf(!self.isInt(to) and !self.isFloat(to) and toType != .Enum, Error.IncompatibleTypes)
+            else => try functional.throwIf(!self.isInt(to) and !self.isFloat(to) and toType != .Enum, Error.IncompatibleTypes),
         },
         .Float => try functional.throwIf(!self.isInt(to) and !self.isFloat(to), Error.IncompatibleTypes),
         .Pointer => |fromPtr| switch (toType) {
@@ -3866,12 +3663,10 @@ pub fn assertCastable(self: *Typechecker, from: TypeID, to: TypeID, unsafe: bool
             else => try functional.throwIf(!unsafe or !self.isInt(to), Error.IncompatibleTypes),
         },
         .Function => switch (toType) {
-            .Function, .Type => { },
+            .Function, .Type => {},
             else => return Error.IncompatibleTypes,
         },
-        .Any, .Type,
-        .Noreturn, .Array,
-        .Void, .EnumLiteral => return Error.CastOfIncastableValue,
+        .Any, .Type, .Noreturn, .Array, .Void, .EnumLiteral => return Error.CastOfIncastableValue,
     }
 }
 
@@ -3938,7 +3733,6 @@ pub fn assertStructurallyIdenticalValue(self: *const Typechecker, fromType: Type
         },
         else => return common.debug.ShouldBeImpossible(self.context.log, @src()),
     }
-
 }
 
 /// Assert that 'this' is structurally identical to 'this'
@@ -3967,34 +3761,14 @@ pub fn nominallyIdentical(self: *const Typechecker, this: TypeID, that: TypeID) 
     }
 
     return switch (ta) {
-        .Struct => |s|
-            if (std.mem.startsWith(u8, self.builder.getInternedString(s.name), "__")) self.structurallyIdentical(this, that)
-            else if (std.mem.startsWith(u8, self.builder.getInternedString(tb.Struct.name), "__")) return self.structurallyIdentical(this, that)
-            else s.name == tb.Struct.name,
-        .Union => |s|
-            if (std.mem.startsWith(u8, self.builder.getInternedString(s.name), "__")) self.structurallyIdentical(this, that)
-            else if (std.mem.startsWith(u8, self.builder.getInternedString(tb.Union.name), "__")) return self.structurallyIdentical(this, that)
-            else s.name == tb.Union.name,
-        .Enum => |s|
-            if (std.mem.startsWith(u8, self.builder.getInternedString(s.name), "__")) self.structurallyIdentical(this, that)
-            else if (std.mem.startsWith(u8, self.builder.getInternedString(tb.Enum.name), "__")) return self.structurallyIdentical(this, that)
-            else s.name == tb.Enum.name,
-        .Array => |arr|
-            arr.len == tb.Array.len
-            and self.nominallyIdentical(arr.child, tb.Array.child),
-        .Pointer => |ptr|
-            (
-                ptr.size == tb.Pointer.size
-                or ptr.size == .C
-                or tb.Pointer.size == .C
-            ) and self.nominallyIdentical(ptr.child, tb.Pointer.child),
+        .Struct => |s| if (std.mem.startsWith(u8, self.builder.getInternedString(s.name), "__")) self.structurallyIdentical(this, that) else if (std.mem.startsWith(u8, self.builder.getInternedString(tb.Struct.name), "__")) return self.structurallyIdentical(this, that) else s.name == tb.Struct.name,
+        .Union => |s| if (std.mem.startsWith(u8, self.builder.getInternedString(s.name), "__")) self.structurallyIdentical(this, that) else if (std.mem.startsWith(u8, self.builder.getInternedString(tb.Union.name), "__")) return self.structurallyIdentical(this, that) else s.name == tb.Union.name,
+        .Enum => |s| if (std.mem.startsWith(u8, self.builder.getInternedString(s.name), "__")) self.structurallyIdentical(this, that) else if (std.mem.startsWith(u8, self.builder.getInternedString(tb.Enum.name), "__")) return self.structurallyIdentical(this, that) else s.name == tb.Enum.name,
+        .Array => |arr| arr.len == tb.Array.len and self.nominallyIdentical(arr.child, tb.Array.child),
+        .Pointer => |ptr| (ptr.size == tb.Pointer.size or ptr.size == .C or tb.Pointer.size == .C) and self.nominallyIdentical(ptr.child, tb.Pointer.child),
         .Function => |f| blk: {
             const g = tb.Function;
-            if (
-                f.argTypes.len != g.argTypes.len
-                or f.variadic != g.variadic
-                or f.isComptime != g.isComptime
-            ) break :blk false;
+            if (f.argTypes.len != g.argTypes.len or f.variadic != g.variadic or f.isComptime != g.isComptime) break :blk false;
 
             for (f.argTypes, g.argTypes) |x, y| {
                 if (!self.nominallyIdentical(x, y)) break :blk false;
@@ -4023,19 +3797,18 @@ pub fn assertCanCoerce(self: *Typechecker, this: TypeID, that: TypeID) Error!voi
 
     if (thisAny and thatAny) {
         return Error.InferenceError;
-    }
-    else if (thisAny or thatAny) {
+    } else if (thisAny or thatAny) {
         return;
     }
 
     return switch (thatType) {
-        .Noreturn => { },
+        .Noreturn => {},
         .ComptimeInt => functional.throwIf(!self.isInt(this) and !self.isFloat(this), Error.TypeMismatch),
         .ComptimeFloat => functional.throwIf(!self.isFloat(this), Error.TypeMismatch),
         .Float => functional.throwIf(!self.isFloat(this), Error.TypeMismatch),
         .Integer => |itype| switch (thisType) {
             .Integer => |i2type| functional.throwIf(itype.size > i2type.size, Error.TypeMismatch),
-            .Float => { },
+            .Float => {},
             else => functional.throwIf(!self.isInt(this), Error.TypeMismatch),
         },
         .Pointer => |fromPtr| switch (thisType) {
@@ -4066,7 +3839,7 @@ pub fn assertCanCoerce(self: *Typechecker, this: TypeID, that: TypeID) Error!voi
             else => return Error.TypeMismatch,
         },
         else => switch (thisType) {
-            .Noreturn => { },
+            .Noreturn => {},
             .ComptimeInt, .Integer => functional.throwIf(!self.isInt(that) and !self.isFloat(that), Error.TypeMismatch),
             .ComptimeFloat, .Float => functional.throwIf(!self.isFloat(that) and !self.isInt(that), Error.TypeMismatch),
             .Struct, .Union, .Enum => {
@@ -4111,13 +3884,11 @@ pub fn assertComparable(self: *const Typechecker, this: TypeID, that: TypeID) Er
 
     try switch (thisType) {
         .Enum => |thisEnm| switch (thatType) {
-            .Enum => |thatEnm|
-                if (thisEnm.name == thatEnm.name) { }
-                else Error.ComparisonOnIncompatibleTypes,
+            .Enum => |thatEnm| if (thisEnm.name == thatEnm.name) {} else Error.ComparisonOnIncompatibleTypes,
             else => Error.ComparisonOnIncompatibleTypes,
         },
         .Bool, .Type => functional.throwIf(std.meta.activeTag(thatType) != std.meta.activeTag(thisType), Error.ComparisonOnIncompatibleTypes),
-        .EnumLiteral => { }, // @Maybe TODO: do not allow this
+        .EnumLiteral => {}, // @Maybe TODO: do not allow this
         .Pointer => |ptr| functional.throwIf(ptr.size == .Slice, Error.ComparisonOnNonComparableType),
         else => Error.ComparisonOnNonComparableType,
     };
@@ -4129,15 +3900,12 @@ pub fn comparable(self: *const Typechecker, this: TypeID, that: TypeID) bool {
 }
 
 pub fn isSigned(self: *const Typechecker, maybeSigned: TypeID) bool {
-    return
-        if (self.isFloat(maybeSigned)) true
-        else if (self.isInt(maybeSigned)) switch (self.typeTable.get(maybeSigned)) {
-            .CUShort, .CULong, .CUInt, .CUChar, .CSize => false,
-            .CShort, .CLong, .CInt, .CChar, .ComptimeInt => true,
-            .Integer => |int| int.signed,
-            else => false,
-        }
-        else false;
+    return if (self.isFloat(maybeSigned)) true else if (self.isInt(maybeSigned)) switch (self.typeTable.get(maybeSigned)) {
+        .CUShort, .CULong, .CUInt, .CUChar, .CSize => false,
+        .CShort, .CLong, .CInt, .CChar, .ComptimeInt => true,
+        .Integer => |int| int.signed,
+        else => false,
+    } else false;
 }
 
 pub fn isInt(self: *const Typechecker, maybeInt: TypeID) bool {
@@ -4177,9 +3945,7 @@ pub fn isCStr(self: *const Typechecker, maybeCStr: TypeID) bool {
 }
 
 pub fn assignable(self: *const Typechecker, this: TypeID, that: TypeID) bool {
-    return
-        if (!self.mutable(this)) false
-        else self.suitable(this, that);
+    return if (!self.mutable(this)) false else self.suitable(this, that);
 }
 
 pub fn switchable(self: *const Typechecker, this: TypeID) bool {
@@ -4212,31 +3978,22 @@ pub fn coerce(self: *Typechecker, this: TypeID, that: TypeID) Error!TypeID {
     if (thisType == .Any and thatType == .Any) {
         self.report("Failed to infer type in unknown context ('any' and 'any').", .{});
         return Error.InferenceError;
-    }
-    else if (thisType == .Any) {
+    } else if (thisType == .Any) {
         if (thisType.Any) {
             return self.registerType(self.makeMutable(thatType));
-        }
-        else return that;
-    }
-    else if (thatType == .Any) {
+        } else return that;
+    } else if (thatType == .Any) {
         return this;
     }
 
     return switch (thatType) {
         .Noreturn => that,
-        .ComptimeInt =>
-            if (self.isFloat(that)) that
-            else this,
-        .ComptimeFloat =>
-            if (self.isInt(that)) that
-            else this,
+        .ComptimeInt => if (self.isFloat(that)) that else this,
+        .ComptimeFloat => if (self.isInt(that)) that else this,
         .Pointer => this,
         else => switch (thisType) {
             .Integer => switch (thatType) {
-                .Integer =>
-                    if (thatType.Integer.size > thisType.Integer.size) that
-                    else this,
+                .Integer => if (thatType.Integer.size > thisType.Integer.size) that else this,
                 else => this,
             },
             .Noreturn => that,
@@ -4246,9 +4003,7 @@ pub fn coerce(self: *Typechecker, this: TypeID, that: TypeID) Error!TypeID {
 }
 
 pub fn expectType(self: *Typechecker, exprPtr: defines.ExpressionPtr) Error!TypeID {
-    return
-        if (self.folder.expectType(exprPtr)) |val| self.folder.getValue(val).Type 
-        else |err| err;
+    return if (self.folder.expectType(exprPtr)) |val| self.folder.getValue(val).Type else |err| err;
 }
 
 pub fn mutable(self: *const Typechecker, typeID: TypeID) bool {
@@ -4257,8 +4012,7 @@ pub fn mutable(self: *const Typechecker, typeID: TypeID) bool {
 
 pub fn canBeMutable(self: *const Typechecker, typeID: TypeID) bool {
     return switch (self.typeTable.get(typeID)) {
-        .Type, .ComptimeFloat, .EnumLiteral, .ComptimeInt,
-        .Noreturn => false,
+        .Type, .ComptimeFloat, .EnumLiteral, .ComptimeInt, .Noreturn => false,
         .Void => true,
         else => !self.mutable(typeID),
     };
@@ -4311,13 +4065,11 @@ pub fn makeMutable(_: *const Typechecker, info: TypeInfo) TypeInfo {
                 .source = enm.source,
             },
         },
-        .Pointer => |ptr| .{
-            .Pointer = .{
-                .mutable = true,
-                .child = ptr.child,
-                .size = ptr.size,
-            }
-        },
+        .Pointer => |ptr| .{ .Pointer = .{
+            .mutable = true,
+            .child = ptr.child,
+            .size = ptr.size,
+        } },
         .Array => |arr| .{
             .Array = .{
                 .mutable = true,
@@ -4433,7 +4185,7 @@ pub fn sizeOf(self: *Typechecker, of: TypeID) Error!u32 {
                             else => {
                                 self.report("Expected an integer value as size.", .{});
                                 return Error.TypeMismatch;
-                            }
+                            },
                         }
                     }
                 }
@@ -4525,10 +4277,9 @@ pub fn alignOf(self: *Typechecker, of: TypeID) Error!u32 {
                         else => {
                             self.report("Expected an integer value as alignment.", .{});
                             return Error.TypeMismatch;
-                        }
+                        },
                     }
-                }
-                else if (self.hasMetadata(str.expr, "@opaque")) {
+                } else if (self.hasMetadata(str.expr, "@opaque")) {
                     self.report("Opaque type definition requires an explicit alignment. Use '@align' to specify the alignment.", .{});
                     return Error.MissingAlignment;
                 }
@@ -4565,20 +4316,17 @@ pub fn tryGetDefinitionIndex(self: *Typechecker, from: TypeID, memberNamePtr: de
     });
 
     const isAnon =
-        baseName[0] == '$'
-        or std.mem.startsWith(u8, baseName, "__anon_");
+        baseName[0] == '$' or std.mem.startsWith(u8, baseName, "__anon_");
 
     const member =
         if (isAnon) member: {
             const memberName = self.builder.getInternedString(memberNamePtr);
             const lastPtr = if (std.mem.lastIndexOfScalar(u8, memberName, ':')) |idx| idx + 1 else 0;
             break :member memberName[lastPtr..];
-        }
-        else if (shorthand) std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{
+        } else if (shorthand) std.fmt.allocPrint(self.arena.allocator(), "{s}::{s}", .{
             baseName,
             self.builder.getInternedString(memberNamePtr),
-        }) catch return Error.AllocatorFailure
-        else self.builder.getInternedString(memberNamePtr);
+        }) catch return Error.AllocatorFailure else self.builder.getInternedString(memberNamePtr);
 
     const decls = switch (self.typeTable.get(from)) {
         .Enum => |enm| enm.definitions,
@@ -4680,8 +4428,7 @@ pub fn fieldIndex(self: *Typechecker, from: TypeID, fieldNamePtr: defines.String
 
 pub fn findType(self: *Typechecker, name: []const u8) ?TypeID {
     for (0..self.typeTable.len) |idx| {
-        const tn = self.typeName(undefined, @intCast(idx))
-            catch unreachable;
+        const tn = self.typeName(undefined, @intCast(idx)) catch unreachable;
         if (std.mem.eql(u8, tn, name)) {
             return @intCast(idx);
         }
@@ -4689,7 +4436,6 @@ pub fn findType(self: *Typechecker, name: []const u8) ?TypeID {
 
     return null;
 }
-
 
 pub fn typeName(self: *Typechecker, allocator: Allocator, typeID: TypeID) Error![]const u8 {
     const aggregateName = struct {
@@ -4826,16 +4572,11 @@ pub fn typeName(self: *Typechecker, allocator: Allocator, typeID: TypeID) Error!
     return res;
 }
 
-
 pub fn determineExpected(maybeExpected: ?TypeID) ?TypeID {
-    return
-        if (maybeExpected) |expected|
-            if (
-                expected == (comptime Comptime.Folder.Builtin.Type("any"))
-                or expected == (comptime Comptime.Folder.Builtin.Type("mut any"))
-            ) null
-            else expected
-        else null;
+    return if (maybeExpected) |expected|
+        if (expected == (comptime Comptime.Folder.Builtin.Type("any")) or expected == (comptime Comptime.Folder.Builtin.Type("mut any"))) null else expected
+    else
+        null;
 }
 
 pub fn setFlag(self: *Typechecker, comptime flag: Flags, bit: bool) bool {
@@ -4867,13 +4608,12 @@ pub fn setMetadata(
 pub fn getMetadata(
     self: *const Typechecker,
     value: defines.ExpressionPtr,
-) ?[]const Comptime.Value.Ptr{
+) ?[]const Comptime.Value.Ptr {
     return self.metadata.get(toKey(.{
         .file = self.currentFile,
         .expr = value,
     }, 0));
 }
-
 
 pub fn metadataIndex(
     self: *const Typechecker,
@@ -4885,30 +4625,22 @@ pub fn metadataIndex(
     const value = blk: {
         const expr = ast.expressions.get(_value);
 
-        break :blk
-            if (expr.type == .Mark) ast.extra[expr.value + 2]
-            else _value;
+        break :blk if (expr.type == .Mark) ast.extra[expr.value + 2] else _value;
     };
 
-    return
-        if (self.getMetadata(value)) |metadata| blk: {
-            for (metadata, 0..) |meta, i| {
-                const meval = self.folder.getValue(meta);
+    return if (self.getMetadata(value)) |metadata| blk: {
+        for (metadata, 0..) |meta, i| {
+            const meval = self.folder.getValue(meta);
 
-                switch (meval) {
-                    .Enum => |enm|
-                        if (
-                            enm.Type == (comptime Comptime.Folder.Builtin.Type("__builtin_metadata"))
-                            and enm.Value == Comptime.Folder.Builtin.Metadata(_meta)
-                        ) break :blk @intCast(i),
+            switch (meval) {
+                .Enum => |enm| if (enm.Type == (comptime Comptime.Folder.Builtin.Type("__builtin_metadata")) and enm.Value == Comptime.Folder.Builtin.Metadata(_meta)) break :blk @intCast(i),
 
-                    else => { },
-                }
+                else => {},
             }
-
-            break :blk null;
         }
-        else null;
+
+        break :blk null;
+    } else null;
 }
 
 pub fn hasMetadata(
@@ -4921,30 +4653,22 @@ pub fn hasMetadata(
     const value = blk: {
         const expr = ast.expressions.get(_value);
 
-        break :blk
-            if (expr.type == .Mark) ast.extra[expr.value + 2]
-            else _value;
+        break :blk if (expr.type == .Mark) ast.extra[expr.value + 2] else _value;
     };
 
-    return
-        if (self.getMetadata(value)) |metadata| blk: {
-            for (metadata) |meta| {
-                const meval = self.folder.getValue(meta);
+    return if (self.getMetadata(value)) |metadata| blk: {
+        for (metadata) |meta| {
+            const meval = self.folder.getValue(meta);
 
-                switch (meval) {
-                    .Enum => |enm|
-                        if (
-                            enm.Type == (comptime Comptime.Folder.Builtin.Type("__builtin_metadata"))
-                            and enm.Value == Comptime.Folder.Builtin.Metadata(_meta)
-                        ) break :blk true,
+            switch (meval) {
+                .Enum => |enm| if (enm.Type == (comptime Comptime.Folder.Builtin.Type("__builtin_metadata")) and enm.Value == Comptime.Folder.Builtin.Metadata(_meta)) break :blk true,
 
-                    else => { },
-                }
+                else => {},
             }
-
-            break :blk false;
         }
-        else false;
+
+        break :blk false;
+    } else false;
 }
 
 fn declareCapture(self: *Typechecker, declPtr: defines.DeclPtr, ty: TypeID) Error!TypeID {
@@ -4965,4 +4689,3 @@ fn unwrapMark(self: *Typechecker, exprPtr: defines.ExpressionPtr) defines.Expres
     }
     return e;
 }
-
