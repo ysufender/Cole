@@ -66,6 +66,8 @@ discoveringScope: ?defines.ScopePtr = null,
 methodOwners: std.AutoHashMapUnmanaged(defines.ScopePtr, defines.ScopePtr) = .empty,
 currentOwner: ?defines.ScopePtr = null,
 directFieldType: ?defines.ExpressionPtr = null,
+cycleDecl: ?u64 = null,
+placeholders: std.AutoHashMapUnmanaged(u64, TypeID) = .empty,
 
 cache: Cache,
 declCache: DeclCache,
@@ -297,15 +299,25 @@ fn evalFunction(self: *Folder, exprPtr: defines.ExpressionPtr, extraPtr: defines
     }
 
     const returnType =
-        if (isComptime) returnTypeExpr else blk: {
+        if (isComptime) returnTypeExpr
+        else blk: {
             const inner = self.typechecker.currentScope;
             self.typechecker.currentScope = prev;
             defer self.typechecker.currentScope = inner;
 
-            break :blk Typechecker.determineExpected(self.getValue(try self.expectType(returnTypeExpr)).Type) orelse {
+            const resolved = Typechecker.determineExpected(
+                self.getValue(try self.expectType(returnTypeExpr)).Type
+            ) orelse {
                 isComptime = true;
                 break :blk returnTypeExpr;
             };
+
+            if (self.typechecker.typeTable.get(resolved).isComptime(&self.typechecker.typeTable.slice())) {
+                isComptime = true;
+                break :blk returnTypeExpr;
+            }
+
+            break :blk resolved;
         };
 
     if (!isComptime and self.typechecker.typeTable.get(returnType).isComptime(&self.typechecker.typeTable.slice())) {
@@ -1440,8 +1452,9 @@ pub fn unescape(self: *Folder, raw: []const u8) Error![]const u8 {
 fn evalPtrType(self: *Folder, comptime ptrType: @FieldType(types.Pointer, "size"), innerType: defines.ExpressionPtr) Error!Comptime.Value.Ptr {
     const prev = self.typechecker.setFlag(.CanCycle, true);
     defer _ = self.typechecker.setFlag(.CanCycle, prev);
+    self.cycleDecl = null;
     const inner = self.expectType(innerType) catch |err| switch (err) {
-        Error.DependencyCycle => @backingInt(Comptime.Value.Implicit.Type.Incomplete),
+        Error.DependencyCycle => try self.placeholderFor(self.cycleDecl),
         else => return err,
     };
 
@@ -1456,6 +1469,38 @@ fn evalPtrType(self: *Folder, comptime ptrType: @FieldType(types.Pointer, "size"
     return self.appendValue(.{
         .Type = (try self.typechecker.registerType(newType)),
     });
+}
+
+fn placeholderFor(self: *Folder, maybeKey: ?u64) Error!Comptime.Value.Ptr {
+    const key = maybeKey orelse return @backingInt(Comptime.Value.Implicit.Type.Incomplete);
+
+    const entry = self.placeholders.getOrPut(self.arena.allocator(), key)
+        catch return Error.AllocatorFailure;
+
+    if (!entry.found_existing) {
+        const id = self.typechecker.typeTable.addOne(self.typechecker.arena.allocator())
+            catch return Error.AllocatorFailure;
+        self.typechecker.typeTable.set(id, self.typechecker.typeTable.get(comptime Builtin.Type("__incomplete")));
+        entry.value_ptr.* = @intCast(id);
+    }
+
+    return self.appendValue(.{ .Type = entry.value_ptr.* });
+}
+
+fn patchPlaceholder(self: *Folder, expr: defines.ExpressionPtr, real: TypeID) void {
+    const key = (@as(u64, self.typechecker.currentFile) << 32) | expr;
+    const removed = self.placeholders.fetchRemove(key) orelse return;
+    const table = &self.typechecker.typeTable;
+
+    for (0..table.len) |i| {
+        var info = table.get(i);
+        switch (info) {
+            .Pointer => |*p| if (p.child == removed.value) { p.child = real; } else continue,
+            .Array => |*arr| if (arr.child == removed.value) { arr.child = real; } else continue,
+            else => continue,
+        }
+        table.set(i, info);
+    }
 }
 
 fn evalFuncType(self: *Folder, exprPtr: defines.ExpressionPtr, extraPtr: defines.OpaquePtr) Error!Comptime.Value.Ptr {
@@ -1705,6 +1750,7 @@ fn evalStructType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Val
     };
 
     const typeID = try self.typechecker.registerType(newType);
+    self.patchPlaceholder(expr, typeID);
     const res = try self.appendValue(.{
         .Type = typeID,
     });
@@ -1874,6 +1920,7 @@ fn evalUnionType(self: *Folder, expr: defines.ExpressionPtr) Error!Comptime.Valu
     } };
 
     const typeID = try self.typechecker.registerType(newType);
+    self.patchPlaceholder(expr, typeID);
     const res = try self.appendValue(.{
         .Type = typeID,
     });

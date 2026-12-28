@@ -2490,6 +2490,10 @@ pub fn typecheckDecl(self: *Typechecker, declPtr: defines.DeclPtr, maybeExpected
                         self.builder.getInternedString(decl.name),
                     });
                 }
+                const kind = self.context.getAST(self.currentFile).expressions.items(.type)[decl.node];
+                if (kind == .StructDefinition or kind == .UnionDefinition) {
+                    self.folder.cycleDecl = (@as(u64, self.currentFile) << 32) | decl.node;
+                }
                 return Error.DependencyCycle;
             },
             .NotChecked => {
