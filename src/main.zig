@@ -74,7 +74,11 @@ fn hiddenMain(init: std.process.Init) void {
     };
 }
 
-fn compilePrelude(allocator: std.mem.Allocator, init: std.process.Init) common.CompilerError!std.DynLib {
+fn compilePrelude(gpa: std.mem.Allocator, init: std.process.Init) common.CompilerError!std.DynLib {
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    const allocator = arena.allocator();
+    defer arena.deinit();
+
     const settings = common.CompilerSettings{
         .inputFile = "prelude.cole",
         .outputFile = "prelude",
@@ -95,7 +99,6 @@ fn compilePrelude(allocator: std.mem.Allocator, init: std.process.Init) common.C
 
     var context = try common.CompilerContext.initSettings(allocator, init, settings);
     context.log.context = &context;
-    // defer context.deinit();
 
     var cOut = try createBuildDir(&context);
 
@@ -144,7 +147,7 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
         return err;
     };
 
-    preludeLib.lookup(*fn () void, "callback").?();
+    preludeLib.lookup(*fn () callconv(.c) void, "callback").?();
 
     // Init Context
     var context = try common.CompilerContext.init(allocator, init);

@@ -39,6 +39,8 @@ pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.Compi
         return Error.BackendError;
     }
 
+    try fixRelocSuffixes(outDir, context.io, _asmPath, allocator);
+
     const _objPath = std.fmt.allocPrint(allocator, "{s}.o", .{context.settings.outputFile}) catch return Error.AllocatorFailure;
     {
         const file = outDir.createFile(context.io, _objPath, .{ }) catch return Error.IOError;
@@ -150,6 +152,20 @@ pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.Compi
     }
 
     return output;
+}
+
+// @Beware QBE writes relocation suffixes of extern symbols in lowercase,
+// but minias only accepts them in uppercase.
+fn fixRelocSuffixes(dir: Dir, io: std.Io, sub_path: []const u8, allocator: std.mem.Allocator) Error!void {
+    const source = dir.readFileAlloc(io, sub_path, allocator, .unlimited)
+        catch return Error.IOError;
+    defer allocator.free(source);
+
+    _ = std.mem.replace(u8, source, "@plt\n", "@PLT\n", source);
+    _ = std.mem.replace(u8, source, "@gotpcrel(", "@GOTPCREL(", source);
+
+    dir.writeFile(io, .{ .sub_path = sub_path, .data = source })
+        catch return Error.IOError;
 }
 
 fn report(comptime msg: []const u8) void {

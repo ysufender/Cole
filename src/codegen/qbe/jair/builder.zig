@@ -47,6 +47,7 @@ constants: Constants,
 constMap: collections.HashMap(JIR.Constant.Ptr, JAIR.Constant.Ptr),
 flags: FlagMap,
 symbolNameMap: collections.HashMap(defines.StringPtr, defines.StringPtr),
+externs: std.StringHashMapUnmanaged(void) = .empty,
 
 pub fn fromJIR(jir: JIR.Base, allocator: Allocator, typechecker: *Typechecker) Error!Builder {
     var typeMap = collections.HashMap(TypeID, TypeID).empty;
@@ -99,6 +100,8 @@ pub fn fromJIR(jir: JIR.Base, allocator: Allocator, typechecker: *Typechecker) E
 }
 
 pub fn build(self: *Builder) Error!JAIR {
+    try self.collectExterns();
+
     for (0..self.jir.types.len) |id| {
         _ = try self.convertType(@intCast(id));
     }
@@ -166,7 +169,25 @@ pub fn build(self: *Builder) Error!JAIR {
         .keyNodes = self.keyNodes.toOwnedSlice(self.allocator) catch return Error.AllocatorFailure,
         .constants = self.constants.toOwnedSlice(),
         .typeNames = typeNames,
+        .externs = self.externs,
     };
+}
+
+fn collectExterns(self: *Builder) Error!void {
+    for (self.jir.keyNodes) |nodePtr| {
+        if (!self.jir.hasMetadata(nodePtr, "@extern")) continue;
+
+        const n = self.jir.nodes.get(nodePtr);
+        const source: defines.StringPtr = switch (n.type) {
+            .FunctionDef => self.jir.functions.get(self.jir.data[n.value + 1]).name,
+            .VariableDef => if (self.jir.data[n.value] == 1) self.jir.data[n.value + 2] else continue,
+            else => continue,
+        };
+
+        const name = try self.mangleSymbol(source);
+        self.externs.put(self.allocator, self.strings.items[name], {})
+            catch return Error.AllocatorFailure;
+    }
 }
 
 fn createJAIR(self: *Builder, nodePtr: JAIR.Ptr) Error!JAIR.Ptr {
