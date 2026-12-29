@@ -376,7 +376,7 @@ fn evalFunction(self: *Folder, exprPtr: defines.ExpressionPtr, extraPtr: defines
         }
     }
 
-    for ([_]?defines.ScopePtr{ self.currentInstantiation, prev }) |maybe| {
+    for ([_]?defines.ScopePtr{ self.currentInstantiation, prev, self.currentOwner }) |maybe| {
         const owner = maybe orelse continue;
         if (!self.scopeTypes.contains(owner)) continue;
         self.methodOwners.put(self.arena.allocator(), scope, owner) catch return Error.AllocatorFailure;
@@ -423,6 +423,8 @@ pub fn determineComptimeReturnTypeDirect(
         arguments[i] = self.getValue(args[i]);
     }
 
+    self.typechecker.executer.stack.peek().boundary = true;
+
     const prevs = self.typechecker.currentFile;
     self.typechecker.currentFile = func.source;
     defer self.typechecker.currentFile = prevs;
@@ -434,6 +436,10 @@ pub fn determineComptimeReturnTypeDirect(
     const prevsc = self.typechecker.currentScope;
     self.typechecker.currentScope = func.scope;
     defer self.typechecker.currentScope = prevsc;
+
+    const prevOwner = self.currentOwner;
+    self.currentOwner = self.methodOwners.get(func.scope);
+    defer self.currentOwner = prevOwner;
 
     const prevInst = self.currentInstantiation;
     self.currentInstantiation =
@@ -492,6 +498,8 @@ pub fn determineComptimeReturnType(
         arguments[i] = self.getValue(v);
     }
 
+    self.typechecker.executer.stack.peek().boundary = true;
+
     const prevs = self.typechecker.currentFile;
     self.typechecker.currentFile = func.source;
     defer self.typechecker.currentFile = prevs;
@@ -503,6 +511,10 @@ pub fn determineComptimeReturnType(
     const prevsc = self.typechecker.currentScope;
     self.typechecker.currentScope = func.scope;
     defer self.typechecker.currentScope = prevsc;
+
+    const prevOwner = self.currentOwner;
+    self.currentOwner = self.methodOwners.get(func.scope);
+    defer self.currentOwner = prevOwner;
 
     const prevInst = self.currentInstantiation;
     self.currentInstantiation =
@@ -2100,10 +2112,15 @@ pub fn evalThis(self: *Folder, extraPtr: defines.OpaquePtr) Error!Comptime.Value
     const scopes = self.typechecker.symbols.scopes;
     const current = self.typechecker.currentScope;
     var ty = self.scopeTypes.get(current) orelse blk: {
-        const instance = self.discoveringScope orelse break :blk null;
-        const sameOrigin =
-            scopes.items(.parent)[instance] == scopes.items(.parent)[current] and scopes.items(.kind)[instance] == scopes.items(.kind)[current] and scopes.items(.module)[instance] == scopes.items(.module)[current];
-        break :blk if (sameOrigin) self.scopeTypes.get(instance) else null;
+        for ([_]?defines.ScopePtr{ self.discoveringScope, self.currentOwner }) |maybe| {
+            const instance = maybe orelse continue;
+            const sameOrigin =
+                scopes.items(.parent)[instance] == scopes.items(.parent)[current] and scopes.items(.kind)[instance] == scopes.items(.kind)[current] and scopes.items(.module)[instance] == scopes.items(.module)[current];
+            if (sameOrigin) {
+                if (self.scopeTypes.get(instance)) |found| break :blk found;
+            }
+        }
+        break :blk null;
     };
     if (ty == null) {
         if (self.currentInstantiation) |instance| {

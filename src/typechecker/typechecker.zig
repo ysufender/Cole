@@ -354,7 +354,14 @@ fn typecheckVariableDef(self: *Typechecker, decl: *const Resolver.Declaration) E
 
     blk: switch (self.typeTable.get(initializer)) {
         .Type => {
-            const newType = self.folder.getValue(try self.folder.eval(decl.node, expected)).Type;
+            const value = self.folder.getValue(try self.folder.eval(decl.node, expected));
+            if (value != .Type) {
+                self.report("A rare occasion where you changed the type of a variable inside an inline loop body (or a comptime one) has happened. Don't do that. The variable is '{s}'.'", .{
+                    self.builder.getInternedString(decl.name),
+                });
+                return Error.TypeMismatch;
+            }
+            const newType = value.Type;
             const typeInfo = self.typeTable.get(newType);
 
             inline for (.{ self.folder.currentInstantiation, self.folder.discoveringScope }) |maybeInst| {
