@@ -208,6 +208,13 @@ fn addTargets(b: *std.Build, optimize: std.builtin.OptimizeMode) void {
         }
         exe.step.dependOn(&vendorCopy.step);
 
+        // stdlib
+        const stdlib = b.addInstallDirectory(.{
+            .source_dir = b.path("src/stdlib"),
+            .install_dir = .prefix,
+            .install_subdir = "",
+        });
+
         // QBE
         exe.root_module.linkSystemLibrary(print(b.allocator, "qbe-{s}", .{@tagName(target.result.os.tag)}) catch unreachable, .{ .preferred_link_mode = .static });
 
@@ -226,6 +233,7 @@ fn addTargets(b: *std.Build, optimize: std.builtin.OptimizeMode) void {
 
         step.dependOn(&install.step);
         step.dependOn(b.getInstallStep());
+        step.dependOn(&stdlib.step);
     }
 }
 
@@ -297,6 +305,13 @@ fn addDebugTarget(b: *std.Build) void {
     }
     exe.step.dependOn(&vendorCopy.step);
 
+    // stdlib
+    const stdlib = b.addInstallDirectory(.{
+        .source_dir = b.path("src/stdlib"),
+        .install_dir = .prefix,
+        .install_subdir = "",
+    });
+
     // QBE
     exe.root_module.linkSystemLibrary(std.fmt.allocPrint(b.allocator, "qbe-{s}", .{@tagName(config.native.result.os.tag)}) catch unreachable, .{ .preferred_link_mode = .static });
 
@@ -308,6 +323,7 @@ fn addDebugTarget(b: *std.Build) void {
     const step = b.step(targetName, "Build for debug on native platform");
     step.dependOn(&install.step);
     step.dependOn(b.getInstallStep());
+    step.dependOn(&stdlib.step);
 }
 
 fn miniasHeaders(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {

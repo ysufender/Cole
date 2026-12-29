@@ -12,7 +12,7 @@ pub let StaticBitSet = fn (Backing: type) -> type {
         
         let BackingBitSize = bitSizeOf(Backing);
         
-        mask: Backing,
+        mask: mut Backing,
         
         pub let init = fn (initial: bool) -> mut Self {
             return if (initial) (~0) else (0);

@@ -104,12 +104,38 @@ pub fn init(baseAllocator: std.mem.Allocator, mainInit: std.process.Init) Error!
     };
 }
 
+pub fn initSettings(baseAllocator: std.mem.Allocator, mainInit: std.process.Init, settings: CompilerSettings) Error!Context {
+    var arena = std.heap.ArenaAllocator.init(baseAllocator);
+    errdefer arena.deinit();
+
+    const allocator = arena.allocator();
+
+    var resolved = ResolveMap.empty;
+    resolved.ensureTotalCapacity(allocator, 128) catch return error.AllocatorFailure;
+
+    return .{
+        .filenameMap = FileNameMap.initCapacity(allocator, 512) catch return error.AllocatorFailure,
+        .moduleNameMap = ModuleNameMap.initCapacity(allocator, 512) catch return error.AllocatorFailure,
+        .fileMap = FileMap.initCapacity(allocator, 512) catch return error.AllocatorFailure,
+        .tokenMap = TokenMap.initCapacity(allocator, 512) catch return error.AllocatorFailure,
+        .astMap = ASTMap.initCapacity(allocator, 512) catch return error.AllocatorFailure,
+        .arena = arena,
+        .io = mainInit.io,
+        .resolved = resolved,
+        .settings = settings,
+        .counts = .{},
+    };
+}
+
 pub fn deinit(self: *Context) void {
     self.arena.deinit();
 }
 
 pub fn openRead(self: *Context, file: []const u8) Error!defines.FilePtr {
-    const path = try self.realpath(file);
+    const path = self.realpath(file) catch {
+        Log.err("Couldn't open source file '{s}'.", .{file});
+        return error.IOError;
+    };
 
     if (self.resolved.get(path)) |id| {
         return id;

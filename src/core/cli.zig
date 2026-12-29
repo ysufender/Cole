@@ -107,9 +107,12 @@ pub fn parseCLI(allocator: std.mem.Allocator, _args: std.process.Args, io: std.I
     var optimize: ?[]const u8 = null;
     var cliFlags = common.CompilerSettings.FlagSet.empty;
 
-    cliFlags.ensureTotalCapacity(allocator, 128) catch return Error.AllocatorFailure;
+    cliFlags.ensureTotalCapacity(allocator, 32) catch return Error.AllocatorFailure;
 
-    includeDirs.ensureTotalCapacity(allocator, 512) catch return Error.AllocatorFailure;
+    includeDirs.ensureTotalCapacity(allocator, 32) catch return Error.AllocatorFailure;
+
+    const exeDir = std.process.executableDirPathAlloc(io, allocator) catch return Error.IOError;
+    includeDirs.put(allocator, exeDir, {}) catch return Error.AllocatorFailure;
 
     while (args.next()) |flag| {
         switch (hash(flag)) {

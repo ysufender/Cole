@@ -74,7 +74,78 @@ fn hiddenMain(init: std.process.Init) void {
     };
 }
 
+fn compilePrelude(allocator: std.mem.Allocator, init: std.process.Init) common.CompilerError!std.DynLib {
+    const settings = common.CompilerSettings{
+        .inputFile = "prelude.cole",
+        .outputFile = "prelude",
+        .workingDir = std.Io.Dir.cwd().realPathFileAlloc(init.io, ".", allocator) catch return Error.AllocatorFailure,
+        .includeDirs = &.{std.process.executableDirPathAlloc(init.io, allocator) catch return Error.AllocatorFailure},
+        .linkDirs = &.{},
+        .libraries = &.{},
+        .runArgs = &.{},
+        .buildInfo = .{
+            .isDebug = false,
+            .optimization = .O3,
+            .backend = .QBE,
+            .target = .Shared,
+        },
+        .maxErr = 5,
+        .flags = .empty,
+    };
+
+    var context = try common.CompilerContext.initSettings(allocator, init, settings);
+    context.log.context = &context;
+    // defer context.deinit();
+
+    var cOut = try createBuildDir(&context);
+
+    var lexer = try Lexer.init(
+        allocator,
+        &context,
+        context.settings.inputFile,
+    );
+    const tokens = try lexer.lex();
+
+    var parser = try Parser.init(
+        allocator,
+        &context,
+        tokens,
+    );
+    const ast = try parser.parse();
+
+    var prepass = try Prepass.init(&context, ast, allocator);
+    const modules = try prepass.prepass(allocator);
+
+    var resolver = try Resolver.init(allocator, &context, &modules);
+    var resolved = try resolver.resolve(allocator);
+
+    var typechecker = try Typechecker.init(allocator, &context, &modules, &resolved);
+    var loweredIR = try typechecker.typecheck(allocator);
+
+    const output = output: switch (context.settings.buildInfo.backend) {
+        .QBE => {
+            var jairBuilder = try backend.QBE.JAIR.Builder.fromJIR(loweredIR.base(), allocator, &typechecker);
+            var jair = try jairBuilder.build();
+            try jair.codegen(&context, &cOut, allocator);
+            break :output try backend.QBE.compile(cOut, allocator, &context);
+        }
+    };
+
+    return std.DynLib.open(output) catch |err| {
+        common.log.err("Error while loading Prelude {s}: {s}", .{output, @errorName(err)});
+        return Error.PreludeError;
+    };
+}
+
 fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.CompilerError!void {
+    // Compile prelude
+    var preludeLib = compilePrelude(allocator, init) catch |err| {
+        common.log.err("Failed to compile Prelude.", .{});
+        return err;
+    };
+
+    preludeLib.lookup(*fn () void, "callback").?();
+
     // Init Context
     var context = try common.CompilerContext.init(allocator, init);
     context.log.context = &context;
@@ -118,26 +189,26 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
         context.stats();
 
         var miterator = modules.modules.iterator();
-        _ = miterator.next();
+        //_ = miterator.next();
         while (miterator.next()) |mod| {
             mod.print(&context);
         }
 
-        common.log.info("", .{});
-        common.log.info("Resolution Map:", .{});
-        var iterator = resolved.declarations.iterator();
-        while (iterator.next()) |decl| {
-            const dataIndex = modules.modules.items(.dataIndex)[resolved.scopes.items(.module)[decl.scope]];
-            const module = modules.modules.items(.name)[resolved.scopes.items(.module)[decl.scope]];
-            common.log.info("\tFrom {s} decl {s}{s} = {d}:", .{
-                module,
-                if (decl.public) "pub " else "",
-                context.getTokens(dataIndex)
-                    .get(decl.token)
-                    .lexeme(&context, dataIndex),
-                decl.node,
-            });
-        }
+        //common.log.info("", .{});
+        //common.log.info("Resolution Map:", .{});
+        //var iterator = resolved.declarations.iterator();
+        //while (iterator.next()) |decl| {
+        //    const dataIndex = modules.modules.items(.dataIndex)[resolved.scopes.items(.module)[decl.scope]];
+        //    const module = modules.modules.items(.name)[resolved.scopes.items(.module)[decl.scope]];
+        //    common.log.info("\tFrom {s} decl {s}{s} = {d}:", .{
+        //        module,
+        //        if (decl.public) "pub " else "",
+        //        context.getTokens(dataIndex)
+        //            .get(decl.token)
+        //            .lexeme(&context, dataIndex),
+        //        decl.node,
+        //    });
+        //}
     };
 
     if (context.settings.hasFlag("--resolve-only")) {

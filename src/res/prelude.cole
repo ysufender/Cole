@@ -1,0 +1,20 @@
+/*
+prelude.cole
+
+This file is a half-source of the Cole compiler. It is compiled during the first phase
+of the compilation, and linked dynamically against. It contains a couple functions,
+such as (CLI parsing etc.), and ways that you can access to the various stages of the compiler.
+
+You can probably achieve great customization by using this file, to kinda mod the compiler,
+
+Anyway,
+
+The interaction between this file and the rest of the compiler is probably not complete yet.
+So do what you will with this info and the file.
+*/
+
+import std::debug;
+
+pub let callback = #(@export) fn () -> void {
+    std::debug::print("%", ([]u8))(("Hello World"));
+};

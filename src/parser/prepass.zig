@@ -31,23 +31,23 @@ pub const Module = struct {
     dependencies: DependencyList,
 
     pub fn print(self: *const Module, context: *Context) void {
-        const ast = context.getAST(self.dataIndex);
+        //const ast = context.getAST(self.dataIndex);
         std.debug.print("\nModule {s}:\n", .{self.name});
         std.debug.print("\tFile: {s}\n", .{context.getFileName(self.dataIndex)});
-        std.debug.print("\tData Index: {d}\n", .{self.dataIndex});
-        std.debug.print("\tAST:\n", .{});
-        ast.print(context);
+        //std.debug.print("\tData Index: {d}\n", .{self.dataIndex});
+        //std.debug.print("\tAST:\n", .{});
+        //ast.print(context);
         std.debug.print("\tDependencies:\n", .{});
         for (self.dependencies.items[0..@min(16, self.dependencies.items.len)]) |dependency| {
             std.debug.print("\t\t{s}\n", .{dependency});
         }
-        std.debug.print("\tSymbols:\n", .{});
-        for (self.symbols.items(.name), 0..) |symbol, i| {
-            std.debug.print("\t\t{s}{s}\n", .{
-                if (self.symbols.items(.public)[i]) "pub " else "",
-                context.getTokens(ast.tokens).get(symbol).lexeme(context, self.dataIndex)
-            });
-        }
+        //std.debug.print("\tSymbols:\n", .{});
+        // for (self.symbols.items(.name), 0..) |symbol, i| {
+        //   std.debug.print("\t\t{s}{s}\n", .{
+        //        if (self.symbols.items(.public)[i]) "pub " else "",
+        //        context.getTokens(ast.tokens).get(symbol).lexeme(context, self.dataIndex)
+        //    });
+        //}
     }
 };
 
@@ -95,11 +95,9 @@ const Prepass = @This();
 initial: *const Parser.AST,
 arena: std.heap.ArenaAllocator,
 
-/// Maps the module names (scoping::expressions::mhm) to ModulePtr's
 modules: ModuleList,
 context: *Context,
 
-/// Uses multithreaded allocator under the hood
 pub fn init(context: *Context, initial: defines.ASTPtr, allocator: std.mem.Allocator) Error!Prepass {
     var arena = std.heap.ArenaAllocator.init(allocator);
     errdefer arena.deinit();
@@ -116,9 +114,7 @@ pub fn init(context: *Context, initial: defines.ASTPtr, allocator: std.mem.Alloc
 pub fn prepass(self: *Prepass, allocator: std.mem.Allocator) Error!ModuleList {
     defer self.arena.deinit();
 
-    const builtinSource = @embedFile("../res/builtin.cole");
-    try self.prepassBuiltins(builtinSource, allocator);
-
+    try self.prepassBuiltins();
     try self.prepassImpl(self.initial, "root");
 
     for (1..self.modules.modules.len) |i| {
@@ -131,17 +127,24 @@ pub fn prepass(self: *Prepass, allocator: std.mem.Allocator) Error!ModuleList {
     return collections.deepCopy(self.modules, allocator);
 }
 
-fn prepassBuiltins(self: *Prepass, source: []const u8, allocator: std.mem.Allocator) Error!void {
-    var lexer = try Lexer.initFromSource(allocator, self.context, source, "builtin");
-    const tokens = try lexer.lex();
+fn prepassBuiltins(self: *Prepass) Error!void {
+    const path = "builtin.cole";
 
-    var parser = try Parser.init(allocator, self.context, tokens);
-    const ast = try parser.parse();
+    var lexer = Lexer.init(self.arena.allocator(), self.context, path) catch |err| {
+        common.log.err("Failed to analyze builtin file: {s}.", .{@errorName(err)});
+        return err;
+    };
+    const moduleTokens = try lexer.lex();
 
-    try self.prepassImpl(self.context.getAST(ast), "builtin");
+    var parser = Parser.init(self.arena.allocator(), self.context, moduleTokens) catch |err| {
+        common.log.err("Failed to parse builtin file: {s}.", .{@errorName(err)});
+        return err;
+    };
+    const builtin = try parser.parse();
+
+    return self.prepassImpl(self.context.getAST(builtin), "builtin");
 }
 
-/// Threaded recursive prepassing. Uses mutexes.
 fn prepassImpl(self: *Prepass, ast: *const Parser.AST, name: []const u8) Error!void {
     const tokens = self.context.getTokens(ast.tokens);
     const allocator = self.arena.allocator();
@@ -225,12 +228,7 @@ fn prepassImpl(self: *Prepass, ast: *const Parser.AST, name: []const u8) Error!v
     return self.context.registerModule(&file, index);
 }
 
-fn prepassImport(
-    self: *Prepass,
-    ast: *const Parser.AST,
-    stmt: defines.OpaquePtr,
-    file: *Module,
-) Error!void {
+fn prepassImport(self: *Prepass, ast: *const Parser.AST, stmt: defines.OpaquePtr, file: *Module) Error!void {
     const module = getModuleName(stmt, ast, self.context);
     file.dependencies.append(self.arena.allocator(), module)
         catch return Error.AllocatorFailure;
