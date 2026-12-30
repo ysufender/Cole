@@ -1,0 +1,14 @@
+import std::io::memorystream as MemoryStream;
+import std::fmt as Format;
+import std::debug;
+
+import prelude::types as Types;
+
+pub let lexPlugin = fn (host: *Types::LexerHost) -> bool {
+    let buf: mut [64]u8 = default;
+    let ms: mut MemoryStream::MemoryStream = MemoryStream::MemoryStream::init(buf[0..64]);
+    Format::write("Unexpected character '%'", (u8))((host.ch), ms.&.ostream());
+    let msg: []u8 = ms.buffer[0..ms.windex];
+    host.report(host.ctx, msg, host.start, host.start + 1);
+    return false;
+};

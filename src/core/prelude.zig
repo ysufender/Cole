@@ -17,11 +17,19 @@ const Typechecker = @import("../typechecker/typechecker.zig");
 pub const Callbacks = struct {
     pub const default = Callbacks{
         .parseCLI = Callbacks._parseCLI,
+        .lexPlugin = Callbacks._lexPlugin,
     };
 
     parseCLI: *const fn (*const Settings.CliHost, Settings.ExternSlice(Settings.ExternSlice(u8)), *Settings.CliResult) callconv(.c) void,
+    lexPlugin: *const fn (*const Lexer.LexerHost) callconv(.c) bool,
 
     fn _parseCLI(_: *const Settings.CliHost, _: Settings.ExternSlice(Settings.ExternSlice(u8)), out: *Settings.CliResult) callconv(.c) void { out.status = .Err; }
+    fn _lexPlugin(host: *const Lexer.LexerHost) callconv(.c) bool {
+        var buf: [64]u8 = undefined;
+        const msg = std.fmt.bufPrint(&buf, "Unexpected character '{c}'", .{host.ch}) catch "Unexpected character";
+        host.report(host.ctx, Settings.ExternSlice(u8).from(msg), host.start, host.start + 1);
+        return false;
+    }
 };
 
 pub fn fetchCallbacks(lib: *std.DynLib) common.CompilerError!Callbacks {

@@ -2,6 +2,7 @@ const std = @import("std");
 const common = @import("../core/common.zig");
 const collections = @import("../util/collections.zig");
 const defines = @import("../core/defines.zig");
+const Settings = common.CompilerSettings;
 
 const assert = std.debug.assert;
 
@@ -36,6 +37,7 @@ pub const TokenType = enum(u8) {
     String, Integer, Float, False, True, LiteralPrefix,
     Discard,
     Range,
+    User,
     EOF,
 };
 
@@ -173,6 +175,79 @@ pub const Token = struct {
             .{locationIdentifier}
         ) catch "AllocatorFailure";
         common.log.info("{s}{s}", .{locationIdentifier, if (last) "\n" else ""});
+    }
+};
+
+pub const LexerHost = extern struct {
+    ctx: *anyopaque,
+    allocator: *const Settings.HostAllocator,
+    source: Settings.ExternSlice(u8),
+    fileName: Settings.ExternSlice(u8),
+    ch: u8,
+    start: defines.Offset,
+    current: defines.Offset,
+    end: defines.Offset,
+    isAtEnd: *const fn (*anyopaque) callconv(.c) bool,
+    peek: *const fn (*anyopaque) callconv(.c) u8,
+    advance: *const fn (*anyopaque) callconv(.c) u8,
+    match: *const fn (*anyopaque, u8) callconv(.c) bool,
+    skipWhitespace: *const fn (*anyopaque) callconv(.c) void,
+    getCurrent: *const fn (*anyopaque) callconv(.c) defines.Offset,
+    addToken: *const fn (*anyopaque, u8, defines.Offset, defines.Offset) callconv(.c) bool,
+    report: *const fn (*anyopaque, Settings.ExternSlice(u8), defines.Offset, defines.Offset) callconv(.c) void,
+};
+
+const HostCallbacks = struct {
+    fn fromCtx(ctx: *anyopaque) *Lexer {
+        return @ptrCast(@alignCast(ctx));
+    }
+
+    fn isAtEnd(ctx: *anyopaque) callconv(.c) bool {
+        return fromCtx(ctx).isAtEnd();
+    }
+
+    fn peek(ctx: *anyopaque) callconv(.c) u8 {
+        return fromCtx(ctx).peek();
+    }
+
+    fn advance(ctx: *anyopaque) callconv(.c) u8 {
+        return fromCtx(ctx).advance();
+    }
+
+    fn match(ctx: *anyopaque, expected: u8) callconv(.c) bool {
+        return fromCtx(ctx).match(expected);
+    }
+
+    fn skipWhitespace(ctx: *anyopaque) callconv(.c) void {
+        fromCtx(ctx).skipWhitespace();
+    }
+
+    fn getCurrent(ctx: *anyopaque) callconv(.c) defines.Offset {
+        return fromCtx(ctx).current;
+    }
+
+    fn addToken(ctx: *anyopaque, tokenType: u8, start: defines.Offset, end: defines.Offset) callconv(.c) bool {
+        const self = fromCtx(ctx);
+        const tag = std.enums.fromInt(TokenType, tokenType) orelse return false;
+        self.tokens.append(self.allocator(), .{
+            .type = tag,
+            .start = start,
+            .end = end,
+        }) catch return false;
+        return true;
+    }
+
+    fn report(ctx: *anyopaque, msg: Settings.ExternSlice(u8), start: defines.Offset, end: defines.Offset) callconv(.c) void {
+        const self = fromCtx(ctx);
+        const errToken = Token{
+            .type = .EOF,
+            .start = start,
+            .end = if (end > start) end else start + 1,
+        };
+        const pos = errToken.position(self.context, self.file);
+        common.log.err("{s}", .{msg.toSlice()});
+        common.log.err("...." ++ " In {s} {d}:{d}", .{self.context.getFileName(self.file), pos.line, pos.column});
+        errToken.printLocation(self.allocator(), self.context, self.file, pos, true);
     }
 };
 
@@ -470,8 +545,29 @@ fn scanToken(self: *Lexer) common.CompilerError!void {
                 break :blk self.addToken(getType(str));
             }
             else {
-                self.report("Unexpected character '{c}'", .{ch});
-                return Error.UnexpectedCharacter;
+                var alloc = self.allocator();
+                var hostAlloc = Settings.HostAllocator.init(&alloc);
+                const host = LexerHost{
+                    .ctx = @ptrCast(self),
+                    .allocator = &hostAlloc,
+                    .source = Settings.ExternSlice(u8).from(self.source),
+                    .fileName = Settings.ExternSlice(u8).from(self.context.getFileName(self.file)),
+                    .ch = ch,
+                    .start = self.start,
+                    .current = self.current,
+                    .end = self.end,
+                    .isAtEnd = HostCallbacks.isAtEnd,
+                    .peek = HostCallbacks.peek,
+                    .advance = HostCallbacks.advance,
+                    .match = HostCallbacks.match,
+                    .skipWhitespace = HostCallbacks.skipWhitespace,
+                    .getCurrent = HostCallbacks.getCurrent,
+                    .addToken = HostCallbacks.addToken,
+                    .report = HostCallbacks.report,
+                };
+                if (!self.context.callbacks.lexPlugin(&host)) {
+                    return Error.UnexpectedCharacter;
+                }
             }
         }
     };
