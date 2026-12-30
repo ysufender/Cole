@@ -1,0 +1,20 @@
+import std::debug;
+
+import prelude::types as Types;
+
+pub let parseStatement = fn (host: *Types::ParserHost, out: *mut u32) -> Types::ParseStatus {
+    return @Pass;
+};
+
+pub let parseExpression = fn (host: *Types::ParserHost, out: *mut u32) -> Types::ParseStatus {
+    let current: Types::TokenType = cast(host.current);
+    switch current {
+        @User -> {
+            std::debug::print("%", ([]u8))(("Hello World"));
+            return @Handled;
+        }
+        else -> { }
+    }
+
+    return @Pass;
+};

@@ -18,12 +18,18 @@ pub const Callbacks = struct {
     pub const default = Callbacks{
         .parseCLI = Callbacks._parseCLI,
         .lexPlugin = Callbacks._lexPlugin,
+        .parseStatementPlugin = Callbacks._parseStatementPlugin,
+        .parseExpressionPlugin = Callbacks._parseExpressionPlugin,
     };
 
     parseCLI: *const fn (*const Settings.CliHost, Settings.ExternSlice(Settings.ExternSlice(u8)), *Settings.CliResult) callconv(.c) void,
     lexPlugin: *const fn (*const Lexer.LexerHost) callconv(.c) bool,
+    parseStatementPlugin: *const fn (*const Parser.ParserHost, *defines.StatementPtr) callconv(.c) Parser.ParseStatus,
+    parseExpressionPlugin: *const fn (*const Parser.ParserHost, *defines.ExpressionPtr) callconv(.c) Parser.ParseStatus,
 
     fn _parseCLI(_: *const Settings.CliHost, _: Settings.ExternSlice(Settings.ExternSlice(u8)), out: *Settings.CliResult) callconv(.c) void { out.status = .Err; }
+    fn _parseStatementPlugin(_: *const Parser.ParserHost, _: *defines.StatementPtr) callconv(.c) Parser.ParseStatus { return .Pass; }
+    fn _parseExpressionPlugin(_: *const Parser.ParserHost, _: *defines.ExpressionPtr) callconv(.c) Parser.ParseStatus { return .Pass; }
     fn _lexPlugin(host: *const Lexer.LexerHost) callconv(.c) bool {
         var buf: [64]u8 = undefined;
         const msg = std.fmt.bufPrint(&buf, "Unexpected character '{c}'", .{host.ch}) catch "Unexpected character";

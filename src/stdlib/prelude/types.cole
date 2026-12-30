@@ -30,7 +30,7 @@ pub let CliHost = struct {
 };
 
 pub let TokenType = enum {
-    LParen, RParen,
+    LParen = 0, RParen,
     LBrace, RBrace,
     LBracket, RBracket,
     Comma, Dot, Colon, DoubleColon, Semicolon,
@@ -77,6 +77,89 @@ pub let LexerHost = struct {
     getCurrent: *fn (*mut void) -> u32,
     addToken: *fn (*mut void, u8, u32, u32) -> bool,
     report: *fn (*mut void, []u8, u32, u32) -> void,
+};
+
+pub let TokenInfo = struct {
+    type: u8,
+    start: u32,
+    end: u32,
+};
+
+pub let ParseStatus = enum {
+    Pass,
+    Handled,
+    Err,
+};
+
+pub let ExprType = enum {
+    Assignment,
+    Binary,
+    Literal,
+    Indexing,
+    Slicing,
+    Identifier,
+    Unary,
+    StructDefinition,
+    EnumDefinition,
+    UnionDefinition,
+    FunctionDefinition,
+    TupleDefinition,
+    Mark,
+    Call,
+    Conditional,
+    Switch,
+    MutableType,
+    CPointerType,
+    PointerType,
+    SliceType,
+    ArrayType,
+    FunctionType,
+    Scoping,
+    ExpressionList,
+    Dot,
+};
+
+pub let StmtType = enum {
+    Block,
+    InlineCode,
+    Return,
+    Conditional,
+    Switch,
+    While,
+    For,
+    Break,
+    Continue,
+    VariableDefinition,
+    Discard,
+    Import,
+    Expression,
+    Defer,
+};
+
+pub let ParserHost = struct {
+    ctx: *mut void,
+    allocator: *mut HostAllocator,
+    source: []u8,
+    fileName: []u8,
+    tokenCount: u32,
+    current: u32,
+    isAtEnd: *fn (*mut void) -> bool,
+    peek: *fn (*mut void) -> u32,
+    previous: *fn (*mut void) -> u32,
+    advance: *fn (*mut void) -> u32,
+    check: *fn (*mut void, u8) -> bool,
+    match: *fn (*mut void, u8) -> bool,
+    consume: *fn (*mut void, u8, []u8) -> u32,
+    getToken: *fn (*mut void, u32, *mut TokenInfo) -> bool,
+    lexeme: *fn (*mut void, u32) -> []u8,
+    report: *fn (*mut void, []u8, u32) -> void,
+    parseStatement: *fn (*mut void, *mut u32) -> bool,
+    parseStatementDefault: *fn (*mut void, *mut u32) -> bool,
+    parseExpression: *fn (*mut void, *mut u32) -> bool,
+    parseExpressionDefault: *fn (*mut void, *mut u32) -> bool,
+    addExtra: *fn (*mut void, []u32) -> u32,
+    addExpr: *fn (*mut void, u32, u32) -> u32,
+    addStmt: *fn (*mut void, u32, u32) -> u32,
 };
 
 pub let Settings = struct {

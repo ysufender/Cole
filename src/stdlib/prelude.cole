@@ -9,6 +9,7 @@ points backed by sub-modules under prelude/.
 import prelude::types as Types;
 import prelude::cli as CLI;
 import prelude::lexer as Lexer;
+import prelude::parser as Parser;
 
 pub let prelude_parseCLI = #(@export) fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::CliResult) -> void {
     CLI::parseCLI(host, args, out);
@@ -16,4 +17,12 @@ pub let prelude_parseCLI = #(@export) fn (host: *Types::CliHost, args: [][]u8, o
 
 pub let prelude_lexPlugin = #(@export) fn (host: *Types::LexerHost) -> bool {
     return Lexer::lexPlugin(host);
+};
+
+pub let prelude_parseStatementPlugin = #(@export) fn (host: *Types::ParserHost, out: *mut u32) -> Types::ParseStatus {
+    return Parser::parseStatement(host, out);
+};
+
+pub let prelude_parseExpressionPlugin = #(@export) fn (host: *Types::ParserHost, out: *mut u32) -> Types::ParseStatus {
+    return Parser::parseExpression(host, out);
 };
