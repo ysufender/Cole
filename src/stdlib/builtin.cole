@@ -7,7 +7,6 @@ pub let Optimization = enum {
 
 pub let Backend = enum {
     QBE,
-    Uxn,
 };
 
 pub let Platform = enum {

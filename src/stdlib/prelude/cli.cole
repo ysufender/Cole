@@ -47,7 +47,7 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
     _ = cliArgs.&.param(gpa, "--output", "-o", (@String, "out"), "Output file path");
     _ = cliArgs.&.param(gpa, "--working", "-w", (@String, ""), "Working directory");
     _ = cliArgs.&.param(gpa, "--max-err", "-m", (@String, "5"), "Maximum number of errors");
-    _ = cliArgs.&.param(gpa, "--backend", "", (@String, "QBE"), "Target backend (QBE, Uxn)");
+    _ = cliArgs.&.param(gpa, "--backend", "", (@String, "QBE"), "Target backend (QBE)");
     _ = cliArgs.&.param(gpa, "--optimize", "-O", (@String, "1"), "Optimization level (g, 0, 1, 2, 3)");
     _ = cliArgs.&.multi(gpa, "--include", "-I", "Add include directory");
     _ = cliArgs.&.multi(gpa, "--link-dir", "-L", "Add link directory");
@@ -177,9 +177,6 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
     let backend: mut builtin::Backend = @QBE;
     if String::equals(backendStr, "QBE") or String::equals(backendStr, "qbe") {
         backend = @QBE;
-    }
-    else if String::equals(backendStr, "Uxn") or String::equals(backendStr, "uxn") {
-        backend = @Uxn;
     }
     else {
         Console::error("%", ([]u8))(("Unknown backend."));
