@@ -5,8 +5,8 @@ import std::ascii as ASCII;
 
 pub let MemoryStream = struct {
     buffer: []mut u8,
-    windex: mut u32,
-    rindex: mut u32,
+    windex: mut usize,
+    rindex: mut usize,
 
     pub let init = fn (buffer: []mut u8) -> mut MemoryStream {
         return (buffer, 0, 0);
@@ -57,7 +57,7 @@ pub let MemoryStream = struct {
         return @Ok;
     };
 
-    let oseek = fn (ctx: *mut void, off: u32, base: Stream::Base) -> Stream::Result {
+    let oseek = fn (ctx: *mut void, off: usize, base: Stream::Base) -> Stream::Result {
         let self: *mut MemoryStream = cast(ctx);
 
         switch base {
@@ -154,7 +154,7 @@ pub let MemoryStream = struct {
         unreachable();
     };
 
-    let iseek = fn (ctx: *mut void, off: u32, base: Stream::Base) -> Stream::Result {
+    let iseek = fn (ctx: *mut void, off: usize, base: Stream::Base) -> Stream::Result {
         let self: *mut MemoryStream = cast(ctx);
 
         switch base {

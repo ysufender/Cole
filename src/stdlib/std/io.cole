@@ -56,7 +56,7 @@ let noexhaust = fn (stream: *mut void, allocator: Allocator::Allocator) -> Strea
     return default;
 };
 
-let noseek = fn (stream: *mut void, off: u32, base: Stream::Base) -> Stream::Result {
+let noseek = fn (stream: *mut void, off: usize, base: Stream::Base) -> Stream::Result {
     return @Ok;
 };
 

@@ -9,8 +9,8 @@ let LinkedList = std::collections::linkedlist::LinkedList;
 
 pub let Arena = struct {
     let Chunk = struct {
-        capacity : mut u32,
-        offset   : mut u32,
+        capacity : mut usize,
+        offset   : mut usize,
         data     : mut []mut u8,
     };
 
@@ -19,11 +19,11 @@ pub let Arena = struct {
     pub let StandardSize = 65536;
 
     gpa              : Allocator,
-    defaultChunkSize : u32,
+    defaultChunkSize : usize,
     activeChunk      : mut Chunk,
     usedChunks       : mut *mut ChunkList,
 
-    pub let init = fn (gpa: Allocator, defaultChunkSize: u32) -> Option(mut Arena) {
+    pub let init = fn (gpa: Allocator, defaultChunkSize: usize) -> Option(mut Arena) {
         let self: mut Arena = (
             gpa, 
             defaultChunkSize, 
@@ -84,7 +84,7 @@ pub let Arena = struct {
         }
     };
 
-    let _allocBytes = fn (self: *mut Arena, size: u32, alignment: u32) -> AllocatorResult([]mut u8) {
+    let _allocBytes = fn (self: *mut Arena, size: usize, alignment: usize) -> AllocatorResult([]mut u8) {
         let chunk = self.activeChunk.&;
         
         let alignedOffset = (chunk.offset + alignment - 1) & ~(alignment - 1);
@@ -146,7 +146,7 @@ pub let Arena = struct {
         return _allocBytes(self, size, alignment);
     };
 
-    let _create = fn (ctx: *mut void, size: u32) -> AllocatorResult(*mut void) {
+    let _create = fn (ctx: *mut void, size: usize) -> AllocatorResult(*mut void) {
         let self: *mut Arena = cast(ctx);
         return switch _allocBytes(self, size, 8) {
             @Ok -> |mem| (@Ok, cast(mem[0].&)),
@@ -157,7 +157,7 @@ pub let Arena = struct {
     let _destroy = fn (ctx: *mut void, ptr: *void) -> void {
     };
 
-    let _alloc = fn (ctx: *mut void, count: u32, size: u32) -> AllocatorResult([]mut void) {
+    let _alloc = fn (ctx: *mut void, count: usize, size: usize) -> AllocatorResult([]mut void) {
         let self: *mut Arena = cast(ctx);
         return switch _allocBytes(self, count * size, 8) {
             @Ok -> |mem| (@Ok, unsafeCast(mem)),
@@ -168,7 +168,7 @@ pub let Arena = struct {
     let _dealloc = fn (ctx: *mut void, arr: []void) -> void {
     };
 
-    let _realloc = fn (ctx: *mut void, arr: []mut void, nlen: u32, size: u32) -> AllocatorResult([]mut void) {
+    let _realloc = fn (ctx: *mut void, arr: []mut void, nlen: usize, size: usize) -> AllocatorResult([]mut void) {
         let self: *mut Arena = cast(ctx);
         
         if nlen <= arr.len {

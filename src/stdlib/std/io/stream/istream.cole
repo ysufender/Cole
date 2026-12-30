@@ -19,7 +19,7 @@ pub let IStream = struct {
     _readline  : *fn (*mut void, Allocator::Allocator) -> ReadLineResult,
     _readbuffer: *fn (*mut void, []mut u8) -> ReadLineResult,
     _exhaust   : *fn (*mut void, Allocator::Allocator) -> ReadLineResult,
-    _seek      : *fn (*mut void, u32, Stream::Base) -> Stream::Result,
+    _seek      : *fn (*mut void, usize, Stream::Base) -> Stream::Result,
     _tell      : *fn (*mut void) -> i32,
     _close     : *fn (*mut void) -> Stream::Result,
 
@@ -35,7 +35,7 @@ pub let IStream = struct {
         return self._readbuffer(self.context, buffer);
     };
 
-    pub let seek = fn (self: IStream, off: u32, base: Stream::Base) -> Stream::Result {
+    pub let seek = fn (self: IStream, off: usize, base: Stream::Base) -> Stream::Result {
         return self._seek(self.context, off, base);
     };
 

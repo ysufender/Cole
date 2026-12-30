@@ -2,44 +2,13 @@
 prelude.cole
 
 This file is a half-source of the Cole compiler. It is compiled during the first phase
-of the compilation, and linked dynamically against. It contains a couple functions,
-such as (CLI parsing etc.), and ways that you can access to the various stages of the compiler.
-
-You can probably achieve great customization by using this file, to kinda mod the compiler,
-
-Anyway,
-
-The interaction between this file and the rest of the compiler is probably not complete yet.
-So do what you will with this info and the file.
+of the compilation, and linked dynamically against. It exposes compiler hook entry
+points backed by sub-modules under prelude/.
 */
 
-import builtin;
+import prelude::types as Types;
+import prelude::cli as CLI;
 
-import std::debug;
-
-let Settings = struct {
-    inputFile  : []u8,
-    outputFile : []u8,
-    workingDir : []u8,
-    includeDirs: [][]u8,
-    linkDirs   : [][]u8,
-    libraries  : [][]u8,
-    runArgs    : [][]u8,
-    buildInfo  : builtin::BuildInfo,
-    maxErr     : u32,
-    flags      : *void, // @Beware Type-erased for the time being
+pub let prelude_parseCLI = #(@export) fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::CliResult) -> void {
+    CLI::parseCLI(host, args, out);
 };
-
-pub let prelude_cliParsed = #(@export) fn (settings: *mut Settings) -> void {
-    std::debug::print("%", ([]u8))(("Compilation settings:"));
-    for #(@inline) typeInfo(Settings).Struct.fields, |fld| {
-        std::debug::print(("\t%: %"), ([]u8, fld.valueType))((fld.name, field(settings, fld.name)));
-    }
-};
-
-pub let prelude_lexedFile = #(@export) fn () -> void {};
-pub let prelude_parsedFile = #(@export) fn () -> void {};
-pub let prelude_detectedModules = #(@export) fn () -> void {};
-pub let prelude_typecheckedStatement = #(@export) fn () -> void {};
-pub let prelude_typecheckedExpression = #(@export) fn () -> void {};
-pub let prelude_completedTypechecking = #(@export) fn () -> void {};

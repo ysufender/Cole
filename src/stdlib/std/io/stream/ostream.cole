@@ -5,7 +5,7 @@ pub let OStream = struct {
     _write      : *fn (*mut void, u8) -> Stream::Result,
     _writeline  : *fn (*mut void, []u8) -> Stream::Result,
     _writebuffer: *fn (*mut void, []u8) -> Stream::Result,
-    _seek       : *fn (*mut void, u32, Stream::Base) -> Stream::Result,
+    _seek       : *fn (*mut void, usize, Stream::Base) -> Stream::Result,
     _close      : *fn (*mut void) -> Stream::Result,
     _flush      : *fn (*mut void) -> Stream::Result,
 
@@ -21,7 +21,7 @@ pub let OStream = struct {
         return self._writebuffer(self.context, buf);
     };
 
-    pub let seek = fn (self: OStream, off: u32, base: Stream::Base) -> Stream::Result {
+    pub let seek = fn (self: OStream, off: usize, base: Stream::Base) -> Stream::Result {
         return self._seek(self.context, off, base);
     };
 

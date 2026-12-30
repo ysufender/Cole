@@ -63,7 +63,7 @@ pub let writebuffer = fn (handle: *mut void, buf: []u8) -> Stream::Result {
         else @Err;
 };
 
-pub let seek = fn (handle: *mut void, off: u32, base: Stream::Base) -> Stream::Result {
+pub let seek = fn (handle: *mut void, off: usize, base: Stream::Base) -> Stream::Result {
     return
         if (fseek(cast(handle), off, cast(base)) != 0) @Err
         else @Ok;

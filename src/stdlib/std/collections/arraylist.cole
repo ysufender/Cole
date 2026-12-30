@@ -11,14 +11,14 @@ let Opt = std::Option;
 pub let ArrayList = fn (T: type) -> type {
     return struct {
         items   : mut []mut T,
-        capacity: mut u32,
+        capacity: mut usize,
 
         let Self = this();
         let Overhead = 32;
 
         pub let empty = Self(default, 0);
 
-        pub let init = fn (allocator: Allocator, size: u32) -> Opt(Self) {
+        pub let init = fn (allocator: Allocator, size: usize) -> Opt(Self) {
             if size == 0 {
                 return (@Some, empty);
             }
@@ -43,7 +43,7 @@ pub let ArrayList = fn (T: type) -> type {
             gpa.dealloc(T)(self.items[0..self.capacity]);
         };
 
-        pub let reserve = fn (self: *mut Self, allocator: Allocator, size: u32) -> Res(void, Error) {
+        pub let reserve = fn (self: *mut Self, allocator: Allocator, size: usize) -> Res(void, Error) {
             if self.capacity >= size {
                 return (@Ok, ());
             }
@@ -82,7 +82,7 @@ pub let ArrayList = fn (T: type) -> type {
             unreachable();
         };
 
-        pub let addOne = fn (self: *mut Self, allocator: Allocator) -> Res(u32, Error) {
+        pub let addOne = fn (self: *mut Self, allocator: Allocator) -> Res(usize, Error) {
             if self.items.len >= self.capacity {
                 switch self.reserve(allocator, if (self.capacity == 0) Overhead else self.capacity * 2) {
                     @Ok -> { }
@@ -95,14 +95,14 @@ pub let ArrayList = fn (T: type) -> type {
             return (@Ok, index);
         };
 
-        pub let remove = fn (self: *mut Self, index: u32) -> bool {
+        pub let remove = fn (self: *mut Self, index: usize) -> bool {
             let len = self.items.len;
 
             if index >= len {
                 return false;
             }
 
-            let i: mut u32 = index;
+            let i: mut usize = index;
 
             while i + 1 < len {
                 self.items[i] = self.items[i + 1];

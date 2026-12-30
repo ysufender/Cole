@@ -1,11 +1,11 @@
 const std = @import("std");
 const defines = @import("defines.zig");
 const collections = @import("../util/collections.zig");
-const cli = @import("cli.zig");
 const Log = @import("log.zig");
 const prelude = @import("prelude.zig");
 
-const Error = @import("common.zig").CompilerError;
+const common = @import("common.zig");
+const Error = common.CompilerError;
 const Lexer = @import("../lexer/lexer.zig");
 const CompilerSettings = @import("settings.zig");
 const Parser = @import("../parser/parser.zig");
@@ -82,15 +82,59 @@ pub fn init(baseAllocator: std.mem.Allocator, mainInit: std.process.Init, callba
 
     const allocator = arena.allocator();
 
-    var settings = cli.parseCLI(allocator, mainInit.minimal.args, mainInit.io) catch |err| {
-        if (err != error.Terminate) {
-            Log.err("Couldn't parse CLI input.", .{});
+    const HostCtx = struct {
+        io: std.Io,
+        allocator: std.mem.Allocator,
+
+        fn resolvePath(rawCtx: ?*anyopaque, path: CompilerSettings.ExternSlice(u8), out: *CompilerSettings.ExternSlice(u8)) callconv(.c) bool {
+            const self: *@This() = @ptrCast(@alignCast(rawCtx orelse return false));
+            const resolved = std.Io.Dir.cwd().realPathFileAlloc(self.io, path.toSlice(), self.allocator) catch return false;
+            out.* = CompilerSettings.ExternSlice(u8).from(resolved);
+            return true;
         }
-        return err;
+
+        fn setWorkingDir(rawCtx: ?*anyopaque, path: CompilerSettings.ExternSlice(u8)) callconv(.c) bool {
+            const self: *@This() = @ptrCast(@alignCast(rawCtx orelse return false));
+            std.process.setCurrentPath(self.io, path.toSlice()) catch return false;
+            return true;
+        }
     };
-    var extSettings = settings.toExtern();
-    callbacks.cliParsed(&extSettings);
-    settings = extSettings.toInternal();
+
+    var cliAllocator = allocator;
+    var hostAlloc = CompilerSettings.HostAllocator.init(&cliAllocator);
+    var hostCtx = HostCtx{ .io = mainInit.io, .allocator = cliAllocator };
+
+    var rawArgs = std.ArrayList(CompilerSettings.ExternSlice(u8)).empty;
+    var argsIt = mainInit.minimal.args.iterateAllocator(cliAllocator) catch return Error.AllocatorFailure;
+    _ = argsIt.skip();
+    while (argsIt.next()) |arg| {
+        rawArgs.append(cliAllocator, CompilerSettings.ExternSlice(u8).from(arg)) catch return Error.AllocatorFailure;
+    }
+
+    const cwd = std.Io.Dir.cwd().realPathFileAlloc(mainInit.io, ".", cliAllocator) catch return Error.AllocatorFailure;
+    const exeDir = std.process.executableDirPathAlloc(mainInit.io, cliAllocator) catch return Error.IOError;
+
+    const host = CompilerSettings.CliHost{
+        .ctx = @ptrCast(&hostCtx),
+        .allocator = &hostAlloc,
+        .cwd = CompilerSettings.ExternSlice(u8).from(cwd),
+        .exeDir = CompilerSettings.ExternSlice(u8).from(exeDir),
+        .version = CompilerSettings.ExternSlice(u8).from(common.COLE_VERSION),
+        .isDebug = common.debug.isDebug,
+        .resolvePath = HostCtx.resolvePath,
+        .setWorkingDir = HostCtx.setWorkingDir,
+    };
+
+    var cliResult: CompilerSettings.CliResult = undefined;
+    callbacks.parseCLI(&host, CompilerSettings.ExternSlice(CompilerSettings.ExternSlice(u8)).from(rawArgs.items), &cliResult);
+    const settings = switch (cliResult.status) {
+        .Ok => try cliResult.settings.toInternal(cliAllocator),
+        .Terminate => return Error.Terminate,
+        .Err => {
+            Log.err("Couldn't parse CLI input.", .{});
+            return Error.UnknownFlag;
+        },
+    };
 
     var resolved = ResolveMap.empty;
     resolved.ensureTotalCapacity(allocator, 512) catch return error.AllocatorFailure;

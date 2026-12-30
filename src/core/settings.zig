@@ -48,6 +48,67 @@ pub fn ExternSlice(comptime T: type) type {
     };
 }
 
+pub const HostAllocator = extern struct {
+    ctx: ?*anyopaque,
+    alloc: *const fn (ctx: ?*anyopaque, len: usize, alignment: usize) callconv(.c) ?[*]u8,
+    free: *const fn (ctx: ?*anyopaque, ptr: [*]u8, len: usize, alignment: usize) callconv(.c) void,
+    realloc: *const fn (ctx: ?*anyopaque, ptr: [*]u8, oldLen: usize, newLen: usize, alignment: usize) callconv(.c) ?[*]u8,
+
+    pub fn init(allocator: *std.mem.Allocator) HostAllocator {
+        return .{
+            .ctx = @ptrCast(allocator),
+            .alloc = allocFn,
+            .free = freeFn,
+            .realloc = reallocFn,
+        };
+    }
+
+    fn alignmentFromBytes(bytes: usize) std.mem.Alignment {
+        const safe = if (bytes == 0) @alignOf(usize) else bytes;
+        return std.mem.Alignment.fromByteUnits(safe);
+    }
+
+    fn allocFn(ctx: ?*anyopaque, len: usize, alignment: usize) callconv(.c) ?[*]u8 {
+        const allocator: *std.mem.Allocator = @ptrCast(@alignCast(ctx orelse return null));
+        if (len == 0) return null;
+        return allocator.rawAlloc(len, alignmentFromBytes(alignment), @returnAddress());
+    }
+
+    fn freeFn(ctx: ?*anyopaque, ptr: [*]u8, len: usize, alignment: usize) callconv(.c) void {
+        const allocator: *std.mem.Allocator = @ptrCast(@alignCast(ctx orelse return));
+        if (len == 0) return;
+        allocator.rawFree(ptr[0..len], alignmentFromBytes(alignment), @returnAddress());
+    }
+
+    fn reallocFn(ctx: ?*anyopaque, ptr: [*]u8, oldLen: usize, newLen: usize, alignment: usize) callconv(.c) ?[*]u8 {
+        const allocator: *std.mem.Allocator = @ptrCast(@alignCast(ctx orelse return null));
+        const a = alignmentFromBytes(alignment);
+        if (oldLen == 0) return allocator.rawAlloc(newLen, a, @returnAddress());
+        if (allocator.rawResize(ptr[0..oldLen], a, newLen, @returnAddress())) return ptr;
+        const newPtr = allocator.rawAlloc(newLen, a, @returnAddress()) orelse return null;
+        @memcpy(newPtr[0..@min(oldLen, newLen)], ptr[0..@min(oldLen, newLen)]);
+        allocator.rawFree(ptr[0..oldLen], a, @returnAddress());
+        return newPtr;
+    }
+};
+
+pub const CliStatus = enum(u32) {
+    Ok,
+    Terminate,
+    Err,
+};
+
+pub const CliHost = extern struct {
+    ctx: ?*anyopaque,
+    allocator: *HostAllocator,
+    cwd: ExternSlice(u8),
+    exeDir: ExternSlice(u8),
+    version: ExternSlice(u8),
+    isDebug: bool,
+    resolvePath: *const fn (ctx: ?*anyopaque, path: ExternSlice(u8), out: *ExternSlice(u8)) callconv(.c) bool,
+    setWorkingDir: *const fn (ctx: ?*anyopaque, path: ExternSlice(u8)) callconv(.c) bool,
+};
+
 pub const Extern = extern struct {
     inputFile: ExternSlice(u8),
     outputFile: ExternSlice(u8),
@@ -58,10 +119,18 @@ pub const Extern = extern struct {
     runArgs: ExternSlice(ExternSlice(u8)),
     buildInfo: BuildInfo,
     maxErr: u32,
-    flags: ?*anyopaque,
+    flags: ExternSlice(ExternSlice(u8)),
 
+    pub fn toInternal(ext: *const Extern, allocator: std.mem.Allocator) Error!Self {
+        var flagSet = FlagSet.empty;
+        const rawFlags = ext.flags.toSlice();
+        if (rawFlags.len > 0) {
+            flagSet.ensureTotalCapacity(allocator, @intCast(rawFlags.len)) catch return Error.AllocatorFailure;
+            for (rawFlags) |f| {
+                flagSet.putAssumeCapacity(f.toSlice(), {});
+            }
+        }
 
-    pub fn toInternal(ext: *const Extern) Self {
         return .{
             .inputFile = ext.inputFile.toSlice(),
             .outputFile = ext.outputFile.toSlice(),
@@ -72,9 +141,14 @@ pub const Extern = extern struct {
             .runArgs = @ptrCast(ext.runArgs.toSlice()),
             .buildInfo = ext.buildInfo,
             .maxErr = ext.maxErr,
-            .flags = if (ext.flags) |ptr| @as(*const FlagSet, @ptrCast(@alignCast(ptr))).* else .empty,
+            .flags = flagSet,
         };
     }
+};
+
+pub const CliResult = extern struct {
+    status: CliStatus,
+    settings: Extern,
 };
 
 const Self = @This();
@@ -89,21 +163,6 @@ runArgs: []const []const u8,
 buildInfo: BuildInfo,
 maxErr: u32,
 flags: FlagSet,
-
-pub fn toExtern(self: *Self) Extern {
-    return .{
-        .inputFile = ExternSlice(u8).from(self.inputFile),
-        .outputFile = ExternSlice(u8).from(self.outputFile),
-        .workingDir = ExternSlice(u8).from(self.workingDir),
-        .includeDirs = .{ .ptr = @ptrCast(self.includeDirs.ptr), .len = self.includeDirs.len },
-        .linkDirs = .{ .ptr = @ptrCast(self.linkDirs.ptr), .len = self.linkDirs.len },
-        .libraries = .{ .ptr = @ptrCast(self.libraries.ptr), .len = self.libraries.len },
-        .runArgs = .{ .ptr = @ptrCast(self.runArgs.ptr), .len = self.runArgs.len },
-        .buildInfo = self.buildInfo,
-        .maxErr = self.maxErr,
-        .flags = @ptrCast(&self.flags),
-    };
-}
 
 pub fn print(self: *const Self, allocator: std.mem.Allocator) void {
     log.info(

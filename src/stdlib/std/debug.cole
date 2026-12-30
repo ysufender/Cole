@@ -92,7 +92,7 @@ pub let dumpTrace = fn (
 
 pub let impossible = fn (T: type) -> *fn () -> T {
     return fn () -> T {
-        Console::error("Reached unreachable code.");
+        Console::error("%", ([]u8))(("Reached unreachable code."));
         dumpTrace(stackTrace(), C::Allocator, Io::StdErr());
         Process::exit(1);
     };

@@ -1,27 +1,38 @@
 import std::io as Io;
-import std::io::stream;
+import std::fmt as Format;
 
-let OStream = std::io::stream::Output;
-
-pub let write = fn (msg: []u8) -> void {
-    _ = Io::StdOut().writebuffer(msg);
+pub let write = fn (fmt: []u8, T: type) -> *fn (T) -> void {
+    return fn (arg: T) -> void {
+        Format::write(fmt, T)(arg, Io::StdOut());
+    };
 };
 
-pub let log = fn (msg: []u8) -> void {
-    _ = Io::StdOut().writeline(msg);
+pub let log = fn (fmt: []u8, T: type) -> *fn (T) -> void {
+    return fn (arg: T) -> void {
+        Format::print(fmt, T)(arg, Io::StdOut());
+    };
 };
 
-pub let info = fn (msg: []u8) -> void {
-    _ = Io::StdOut().writebuffer("\x1b[32minfo:\x1b[0m ");
-    _ = Io::StdOut().writeline(msg);
+pub let info = fn (fmt: []u8, T: type) -> *fn (T) -> void {
+    return fn (arg: T) -> void {
+        let out = Io::StdOut();
+        _ = out.writebuffer("\x1b[1;32minfo\x1b[0m: ");
+        Format::print(fmt, T)(arg, out);
+    };
 };
 
-pub let error = fn (msg: []u8) -> void {
-    _ = Io::StdErr().writebuffer("\x1b[31merror:\x1b[0m ");
-    _ = Io::StdErr().writeline(msg);
+pub let warn = fn (fmt: []u8, T: type) -> *fn (T) -> void {
+    return fn (arg: T) -> void {
+        let err = Io::StdErr();
+        _ = err.writebuffer("\x1b[1;33mwarning\x1b[0m: ");
+        Format::print(fmt, T)(arg, err);
+    };
 };
 
-pub let warn = fn (msg: []u8) -> void {
-    _ = Io::StdErr().writebuffer("\x1b[33mwarning:\x1b[0m ");
-    _ = Io::StdErr().writeline(msg);
+pub let error = fn (fmt: []u8, T: type) -> *fn (T) -> void {
+    return fn (arg: T) -> void {
+        let err = Io::StdErr();
+        _ = err.writebuffer("\x1b[1;31merror\x1b[0m: ");
+        Format::print(fmt, T)(arg, err);
+    };
 };

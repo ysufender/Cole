@@ -10,7 +10,7 @@ pub let copy = fn (T: type) -> *fn ([]mut T, []T) -> void {
     };
 };
 
-let create = fn (ctx: *mut void, size: u32) -> Result(*mut void) {
+let create = fn (ctx: *mut void, size: usize) -> Result(*mut void) {
     let res: *mut void = cast(malloc(size));
 
     return
@@ -22,7 +22,7 @@ let destroy = fn (ctx: *mut void, ptr: *void) -> void {
     free(unsafeCast(ptr));
 };
 
-let alloc = fn (ctx: *mut void, count: u32, sizeBytesEach: u32) -> Result([]mut void) {
+let alloc = fn (ctx: *mut void, count: usize, sizeBytesEach: usize) -> Result([]mut void) {
     let res: [@c]mut void = malloc(count * sizeBytesEach);
 
     return
@@ -34,7 +34,7 @@ let dealloc = fn (ctx: *mut void, ptr: []void) -> void {
     free(unsafeCast(ptr.ptr));
 };
 
-let _realloc = fn (ctx: *mut void, ptr: []mut void, nlen: u32, sizeBytesEach: u32) -> Result([]mut void) {
+let _realloc = fn (ctx: *mut void, ptr: []mut void, nlen: usize, sizeBytesEach: usize) -> Result([]mut void) {
     let res = realloc(ptr.ptr, nlen * sizeBytesEach);
 
     return

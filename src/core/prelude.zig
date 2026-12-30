@@ -16,30 +16,12 @@ const Typechecker = @import("../typechecker/typechecker.zig");
 
 pub const Callbacks = struct {
     pub const default = Callbacks{
-        .cliParsed = Callbacks._cliParsed,
-        .lexedFile = Callbacks._lexedFile,
-        .parsedFile = Callbacks._parsedFile,
-        .detectedModules = Callbacks._detectedModules,
-        .typecheckedStatement = Callbacks._typecheckedStatement,
-        .typecheckedExpression = Callbacks._typecheckedExpression,
-        .completedTypechecking = Callbacks._completedTypechecking,
+        .parseCLI = Callbacks._parseCLI,
     };
 
-    cliParsed: *const fn (*Settings.Extern) callconv(.c) void,
-    lexedFile: *const fn () callconv(.c) void,
-    parsedFile: *const fn () callconv(.c) void,
-    detectedModules: *const fn () callconv(.c) void,
-    typecheckedStatement: *const fn () callconv(.c) void,
-    typecheckedExpression: *const fn () callconv(.c) void,
-    completedTypechecking: *const fn () callconv(.c) void,
+    parseCLI: *const fn (*const Settings.CliHost, Settings.ExternSlice(Settings.ExternSlice(u8)), *Settings.CliResult) callconv(.c) void,
 
-    fn _cliParsed(_: *Settings.Extern) callconv(.c) void { }
-    fn _lexedFile() callconv(.c) void { }
-    fn _parsedFile() callconv(.c) void { }
-    fn _detectedModules() callconv(.c) void { }
-    fn _typecheckedStatement() callconv(.c) void { }
-    fn _typecheckedExpression() callconv(.c) void { }
-    fn _completedTypechecking() callconv(.c) void { }
+    fn _parseCLI(_: *const Settings.CliHost, _: Settings.ExternSlice(Settings.ExternSlice(u8)), out: *Settings.CliResult) callconv(.c) void { out.status = .Err; }
 };
 
 pub fn fetchCallbacks(lib: *std.DynLib) common.CompilerError!Callbacks {

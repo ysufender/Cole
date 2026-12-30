@@ -140,7 +140,7 @@ pub let exhaust = fn (handle: *mut void, allocator: Allocator::Allocator) -> Str
     return (@Err, ());
 };
 
-pub let seek = fn (handle: *mut void, pos: u32, base: Stream::Base) -> Stream::Result {
+pub let seek = fn (handle: *mut void, pos: usize, base: Stream::Base) -> Stream::Result {
     return
         if (fseek(cast(handle), pos, cast(base)) == 0) @Ok
         else @Err;
