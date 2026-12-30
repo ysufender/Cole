@@ -4,15 +4,6 @@ import std::fmt as Format;
 import prelude::types as Types;
 
 pub let lexPlugin = fn (host: *Types::LexerHost) -> bool {
-    if host.ch == '?' {
-        let tok: u8 = 61;
-        if !host.addToken(host.ctx, tok, host.start, host.current) {
-            host.report(host.ctx, "Failed to add '?' token", host.start, host.current);
-            return false;
-        }
-        return true;
-    }
-
     let buf: mut [64]u8 = default;
     let ms: mut MemoryStream::MemoryStream = MemoryStream::MemoryStream::init(buf[0..64]);
     Format::write("Unexpected character '%'", (u8))((host.ch), ms.&.ostream());

@@ -172,7 +172,10 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
             var jair = try jairBuilder.build();
             try jair.codegen(&context, &cOut, allocator);
             break :output try backend.QBE.compile(cOut, allocator, &context);
-        }
+        },
+        .Uxn => {
+            break :output try backend.Uxn.compile(loweredIR.base(), cOut, allocator, &context);
+        },
     };
 
     if (context.settings.hasFlag("--run")) {

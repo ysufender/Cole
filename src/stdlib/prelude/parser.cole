@@ -6,51 +6,5 @@ pub let parseStatement = fn (host: *Types::ParserHost, out: *mut u32) -> Types::
 };
 
 pub let parseExpression = fn (host: *Types::ParserHost, out: *mut u32) -> Types::ParseStatus {
-    let tokIdx = host.peek(host.ctx);
-    let info: mut Types::TokenInfo = default;
-    if !host.getToken(host.ctx, tokIdx, info.&) {
-        return @Pass;
-    }
-    if info.type != 61 {
-        return @Pass;
-    }
-    if !String::equals(host.lexeme(host.ctx, tokIdx), "?") {
-        return @Pass;
-    }
-
-    _ = host.advance(host.ctx);
-
-    let inner: mut u32 = 0;
-    if !host.parseExpression(host.ctx, inner.&) {
-        return @Err;
-    }
-
-    if !host.ensureImport(host.ctx, "std") {
-        host.report(host.ctx, "Failed to inject 'import std;'.", tokIdx);
-        return @Err;
-    }
-
-    let stdTok = host.internToken(host.ctx, "std");
-    let optTok = host.internToken(host.ctx, "Option");
-    if stdTok == 0 or optTok == 0 {
-        host.report(host.ctx, "Failed to intern tokens for std::Option.", tokIdx);
-        return @Err;
-    }
-
-    let stdExpr = host.addExpr(host.ctx, cast(Types::ExprType::Identifier), stdTok);
-
-    let scopeArgs: [2]u32 = (stdExpr, optTok);
-    let scopeExtra = host.addExtra(host.ctx, scopeArgs[0..2]);
-    let scopeExpr = host.addExpr(host.ctx, cast(Types::ExprType::Scoping), scopeExtra);
-
-    let argSlice: [1]u32 = (inner);
-    let argStart = host.addExtra(host.ctx, argSlice[0..1]);
-    let rangeSlice: [2]u32 = (argStart, argStart + 1);
-    let rangeExtra = host.addExtra(host.ctx, rangeSlice[0..2]);
-    let exprList = host.addExpr(host.ctx, cast(Types::ExprType::ExpressionList), rangeExtra);
-
-    let callArgs: [2]u32 = (scopeExpr, exprList);
-    let callExtra = host.addExtra(host.ctx, callArgs[0..2]);
-    out.* = host.addExpr(host.ctx, cast(Types::ExprType::Call), callExtra);
-    return @Handled;
+    return @Pass;
 };

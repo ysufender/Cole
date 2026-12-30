@@ -32,43 +32,33 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
     let stdout = std::io::StdOut();
 
     let cliArgs: mut extra::cli::Args = extra::cli::init(gpa, 32);
-    _ = cliArgs.&.option(gpa, "--help", false, "Print this help message");
-    _ = cliArgs.&.option(gpa, "-h", false, "Print this help message");
-    _ = cliArgs.&.option(gpa, "--version", false, "Print compiler version");
-    _ = cliArgs.&.option(gpa, "-v", false, "Print compiler version");
-    _ = cliArgs.&.option(gpa, "--debug", false, "Enable debug mode");
-    _ = cliArgs.&.option(gpa, "--parse-only", false, "Stop after parsing");
-    _ = cliArgs.&.option(gpa, "--typecheck-only", false, "Stop after typechecking");
-    _ = cliArgs.&.option(gpa, "--resolve-only", false, "Stop after resolving");
-    _ = cliArgs.&.option(gpa, "--supress-warnings", false, "Suppress warnings");
-    _ = cliArgs.&.option(gpa, "-s", false, "Suppress warnings");
-    _ = cliArgs.&.option(gpa, "--run", false, "Run the compiled executable");
-    _ = cliArgs.&.option(gpa, "--no-comptime", false, "Disable compile-time evaluation");
-    _ = cliArgs.&.option(gpa, "--static", false, "Build a static library");
-    _ = cliArgs.&.option(gpa, "--shared", false, "Build a shared library");
-    _ = cliArgs.&.option(gpa, "--executable", false, "Build an executable");
-    _ = cliArgs.&.param(gpa, "--output", (@String, "out"), "Output file path");
-    _ = cliArgs.&.param(gpa, "-o", (@String, "out"), "Output file path");
-    _ = cliArgs.&.param(gpa, "--working", (@String, ""), "Working directory");
-    _ = cliArgs.&.param(gpa, "-w", (@String, ""), "Working directory");
-    _ = cliArgs.&.param(gpa, "--max-err", (@String, "5"), "Maximum number of errors");
-    _ = cliArgs.&.param(gpa, "-m", (@String, "5"), "Maximum number of errors");
-    _ = cliArgs.&.param(gpa, "--backend", (@String, "QBE"), "Target backend");
-    _ = cliArgs.&.param(gpa, "--optimize", (@String, "1"), "Optimization level (g, 0, 1, 2, 3)");
-    _ = cliArgs.&.param(gpa, "-O", (@String, "1"), "Optimization level (g, 0, 1, 2, 3)");
-    _ = cliArgs.&.multi(gpa, "--include", "Add include directory");
-    _ = cliArgs.&.multi(gpa, "-I", "Add include directory");
-    _ = cliArgs.&.multi(gpa, "--link-dir", "Add link directory");
-    _ = cliArgs.&.multi(gpa, "-L", "Add link directory");
-    _ = cliArgs.&.multi(gpa, "--link", "Link library");
-    _ = cliArgs.&.multi(gpa, "-l", "Link library");
+    _ = cliArgs.&.option(gpa, "--help", "-h", false, "Print this help message");
+    _ = cliArgs.&.option(gpa, "--version", "-v", false, "Print compiler version");
+    _ = cliArgs.&.option(gpa, "--debug", "", false, "Enable debug mode");
+    _ = cliArgs.&.option(gpa, "--parse-only", "", false, "Stop after parsing");
+    _ = cliArgs.&.option(gpa, "--typecheck-only", "", false, "Stop after typechecking");
+    _ = cliArgs.&.option(gpa, "--resolve-only", "", false, "Stop after resolving");
+    _ = cliArgs.&.option(gpa, "--supress-warnings", "-s", false, "Suppress warnings");
+    _ = cliArgs.&.option(gpa, "--run", "", false, "Run the compiled executable");
+    _ = cliArgs.&.option(gpa, "--no-comptime", "", false, "Disable compile-time evaluation");
+    _ = cliArgs.&.option(gpa, "--static", "", false, "Build a static library");
+    _ = cliArgs.&.option(gpa, "--shared", "", false, "Build a shared library");
+    _ = cliArgs.&.option(gpa, "--executable", "", false, "Build an executable");
+    _ = cliArgs.&.param(gpa, "--output", "-o", (@String, "out"), "Output file path");
+    _ = cliArgs.&.param(gpa, "--working", "-w", (@String, ""), "Working directory");
+    _ = cliArgs.&.param(gpa, "--max-err", "-m", (@String, "5"), "Maximum number of errors");
+    _ = cliArgs.&.param(gpa, "--backend", "", (@String, "QBE"), "Target backend (QBE, Uxn)");
+    _ = cliArgs.&.param(gpa, "--optimize", "-O", (@String, "1"), "Optimization level (g, 0, 1, 2, 3)");
+    _ = cliArgs.&.multi(gpa, "--include", "-I", "Add include directory");
+    _ = cliArgs.&.multi(gpa, "--link-dir", "-L", "Add link directory");
+    _ = cliArgs.&.multi(gpa, "--link", "-l", "Link library");
 
     if host.isDebug {
-        _ = cliArgs.&.option(gpa, "--print-ast", false, "Print AST");
-        _ = cliArgs.&.option(gpa, "--print-ast-full", false, "Print full AST");
-        _ = cliArgs.&.option(gpa, "--dump-memory", false, "Dump memory stats");
-        _ = cliArgs.&.option(gpa, "--dump-stats", false, "Dump compiler stats");
-        _ = cliArgs.&.option(gpa, "--dump-jir", false, "Dump JIR");
+        _ = cliArgs.&.option(gpa, "--print-ast", "", false, "Print AST");
+        _ = cliArgs.&.option(gpa, "--print-ast-full", "", false, "Print full AST");
+        _ = cliArgs.&.option(gpa, "--dump-memory", "", false, "Dump memory stats");
+        _ = cliArgs.&.option(gpa, "--dump-stats", "", false, "Dump compiler stats");
+        _ = cliArgs.&.option(gpa, "--dump-jir", "", false, "Dump JIR");
     }
 
     let defaultSettings: Types::Settings = (
@@ -83,7 +73,7 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
         return;
     }
 
-    if cliArgs.&.getBool("--help") or cliArgs.&.getBool("-h") {
+    if cliArgs.&.getBool("--help") {
         _ = stdout.writebuffer("The Cole Compiler\n\tVersion: ");
         _ = stdout.writeline(host.version);
         cliArgs.&.help(stdout, gpa);
@@ -91,7 +81,7 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
         return;
     }
 
-    if cliArgs.&.getBool("--version") or cliArgs.&.getBool("-v") {
+    if cliArgs.&.getBool("--version") {
         _ = stdout.writebuffer("The Cole Compiler\n\tVersion: ");
         _ = stdout.writeline(host.version);
         out.* = (@Terminate, defaultSettings);
@@ -121,15 +111,6 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
         }
         _ = includeDirs.&.append(gpa, resolved);
     }
-    for cliArgs.&.getMulti("-I"), |raw| {
-        let resolved: mut []u8 = "";
-        if !host.resolvePath(host.ctx, raw, resolved.&) {
-            Console::error("%", ([]u8))(("Given include path couldn't be resolved."));
-            out.* = (@Err, defaultSettings);
-            return;
-        }
-        _ = includeDirs.&.append(gpa, resolved);
-    }
 
     let linkDirs: mut StrList = StrList::empty;
     for cliArgs.&.getMulti("--link-dir"), |raw| {
@@ -141,22 +122,12 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
         }
         _ = linkDirs.&.append(gpa, resolved);
     }
-    for cliArgs.&.getMulti("-L"), |raw| {
-        let resolved: mut []u8 = "";
-        if !host.resolvePath(host.ctx, raw, resolved.&) {
-            Console::error("%", ([]u8))(("Given link path couldn't be resolved."));
-            out.* = (@Err, defaultSettings);
-            return;
-        }
-        _ = linkDirs.&.append(gpa, resolved);
-    }
 
     let libraries: mut StrList = StrList::empty;
     appendAll(gpa, libraries.&, cliArgs.&.getMulti("--link"));
-    appendAll(gpa, libraries.&, cliArgs.&.getMulti("-l"));
 
     let workingDir: mut []u8 = host.cwd;
-    let reqWorking = cliArgs.&.getStr("--working", cliArgs.&.getStr("-w", ""));
+    let reqWorking = cliArgs.&.getStr("--working", "");
     if reqWorking.len > 0 {
         if !host.setWorkingDir(host.ctx, reqWorking) {
             Console::error("%", ([]u8))(("Failed to set working directory."));
@@ -169,8 +140,8 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
         }
     }
 
-    let outputFile = cliArgs.&.getStr("--output", cliArgs.&.getStr("-o", "out"));
-    let maxErrStr = cliArgs.&.getStr("--max-err", cliArgs.&.getStr("-m", "5"));
+    let outputFile = cliArgs.&.getStr("--output", "out");
+    let maxErrStr = cliArgs.&.getStr("--max-err", "5");
     let maxErr: mut u32 = 5;
     switch parseGeneric(u32)(gpa, maxErrStr) {
         @Some -> |v| maxErr = v;
@@ -182,7 +153,7 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
     }
 
     let isDebug = cliArgs.&.getBool("--debug");
-    let optStr = cliArgs.&.getStr("--optimize", cliArgs.&.getStr("-O", "1"));
+    let optStr = cliArgs.&.getStr("--optimize", "1");
     let opt: mut builtin::Optimization = @O1;
     if isDebug or String::equals(optStr, "g") or String::equals(optStr, "0") {
         opt = @Og;
@@ -202,6 +173,20 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
         return;
     }
 
+    let backendStr = cliArgs.&.getStr("--backend", "QBE");
+    let backend: mut builtin::Backend = @QBE;
+    if String::equals(backendStr, "QBE") or String::equals(backendStr, "qbe") {
+        backend = @QBE;
+    }
+    else if String::equals(backendStr, "Uxn") or String::equals(backendStr, "uxn") {
+        backend = @Uxn;
+    }
+    else {
+        Console::error("%", ([]u8))(("Unknown backend."));
+        out.* = (@Err, defaultSettings);
+        return;
+    }
+
     let target: builtin::Target =
         if (cliArgs.&.getBool("--static")) @Static
         else if (cliArgs.&.getBool("--shared")) @Shared
@@ -217,7 +202,7 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
             linkDirs.items,
             libraries.items,
             cliArgs.rest.items,
-            (isDebug, opt, @QBE, target, @Unix),
+            (isDebug, opt, backend, target, @Unix),
             maxErr,
             cliArgs.flags.items,
         ),

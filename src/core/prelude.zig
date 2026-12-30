@@ -108,7 +108,10 @@ pub fn compile(gpa: std.mem.Allocator, init: std.process.Init) common.CompilerEr
             var jair = try jairBuilder.build();
             try jair.codegen(&context, &cOut, allocator);
             break :output try backend.QBE.compile(cOut, allocator, &context);
-        }
+        },
+        .Uxn => {
+            break :output try backend.Uxn.compile(loweredIR.base(), cOut, allocator, &context);
+        },
     };
 
     return std.DynLib.open(output) catch |err| {
