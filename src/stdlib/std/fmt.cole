@@ -399,17 +399,13 @@ let formatEnum = fn (T: type) -> Formatter(T) {
     }
 
     return fn (enm: T, out: OStream) -> void {
-        let static = struct {
-            pub let EnumFieldStrings = fieldMap;
-        };
-
         let value = as(u32, cast(enm));
 
         for 0..info.fields.len, |idx| {
             let field = info.fields[idx];
 
             if (field.value == value) {
-                write("@%", ([]u8))((static::EnumFieldStrings[idx]), out);
+                write("@%", ([]u8))((fieldMap[idx]), out);
                 return;
             }
         }

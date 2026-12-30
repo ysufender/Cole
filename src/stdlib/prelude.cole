@@ -13,8 +13,30 @@ The interaction between this file and the rest of the compiler is probably not c
 So do what you will with this info and the file.
 */
 
+import builtin;
+
 import std::debug;
 
-pub let callback = #(@export) fn () -> void {
-    std::debug::print("%", ([]u8))(("Hello World"));
+let Settings = struct {
+    inputFile  : []u8,
+    outputFile : []u8,
+    workingDir : []u8,
+    includeDirs: [][]u8,
+    linkDirs   : [][]u8,
+    libraries  : [][]u8,
+    runArgs    : [][]u8,
+    buildInfo  : builtin::BuildInfo,
+    maxErr     : u32,
+    flags      : *void, // @Beware Type-erased for the time being
 };
+
+pub let prelude_cliParsed = #(@export) fn (settings: *mut Settings) -> void {
+    std::debug::print("Settings: %", (Settings))((settings.*));
+};
+
+pub let prelude_lexedFile = #(@export) fn () -> void {};
+pub let prelude_parsedFile = #(@export) fn () -> void {};
+pub let prelude_detectedModules = #(@export) fn () -> void {};
+pub let prelude_typecheckedStatement = #(@export) fn () -> void {};
+pub let prelude_typecheckedExpression = #(@export) fn () -> void {};
+pub let prelude_completedTypechecking = #(@export) fn () -> void {};

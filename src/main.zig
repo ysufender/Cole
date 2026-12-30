@@ -5,8 +5,10 @@ const defines = @import("core/defines.zig");
 const debug = @import("debug/debug.zig");
 const platform = @import("core/platform.zig");
 const backend = @import("codegen/backend.zig");
+const prelude = @import("core/prelude.zig");
 
 const Error = common.CompilerError;
+const Settings = common.CompilerSettings;
 const Lexer = @import("lexer/lexer.zig");
 const Parser = @import("parser/parser.zig");
 const Prepass = @import("parser/prepass.zig");
@@ -74,83 +76,18 @@ fn hiddenMain(init: std.process.Init) void {
     };
 }
 
-fn compilePrelude(gpa: std.mem.Allocator, init: std.process.Init) common.CompilerError!std.DynLib {
-    var arena = std.heap.ArenaAllocator.init(gpa);
-    const allocator = arena.allocator();
-    defer arena.deinit();
-
-    const settings = common.CompilerSettings{
-        .inputFile = "prelude.cole",
-        .outputFile = "prelude",
-        .workingDir = std.Io.Dir.cwd().realPathFileAlloc(init.io, ".", allocator) catch return Error.AllocatorFailure,
-        .includeDirs = &.{std.process.executableDirPathAlloc(init.io, allocator) catch return Error.AllocatorFailure},
-        .linkDirs = &.{},
-        .libraries = &.{},
-        .runArgs = &.{},
-        .buildInfo = .{
-            .isDebug = false,
-            .optimization = .O3,
-            .backend = .QBE,
-            .target = .Shared,
-        },
-        .maxErr = 5,
-        .flags = .empty,
-    };
-
-    var context = try common.CompilerContext.initSettings(allocator, init, settings);
-    context.log.context = &context;
-
-    var cOut = try createBuildDir(&context);
-
-    var lexer = try Lexer.init(
-        allocator,
-        &context,
-        context.settings.inputFile,
-    );
-    const tokens = try lexer.lex();
-
-    var parser = try Parser.init(
-        allocator,
-        &context,
-        tokens,
-    );
-    const ast = try parser.parse();
-
-    var prepass = try Prepass.init(&context, ast, allocator);
-    const modules = try prepass.prepass(allocator);
-
-    var resolver = try Resolver.init(allocator, &context, &modules);
-    var resolved = try resolver.resolve(allocator);
-
-    var typechecker = try Typechecker.init(allocator, &context, &modules, &resolved);
-    var loweredIR = try typechecker.typecheck(allocator);
-
-    const output = output: switch (context.settings.buildInfo.backend) {
-        .QBE => {
-            var jairBuilder = try backend.QBE.JAIR.Builder.fromJIR(loweredIR.base(), allocator, &typechecker);
-            var jair = try jairBuilder.build();
-            try jair.codegen(&context, &cOut, allocator);
-            break :output try backend.QBE.compile(cOut, allocator, &context);
-        }
-    };
-
-    return std.DynLib.open(output) catch |err| {
-        common.log.err("Error while loading Prelude {s}: {s}", .{output, @errorName(err)});
-        return Error.PreludeError;
-    };
-}
-
 fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.CompilerError!void {
     // Compile prelude
-    var preludeLib = compilePrelude(allocator, init) catch |err| {
+    var preludeLib = prelude.compile(allocator, init) catch |err| {
         common.log.err("Failed to compile Prelude.", .{});
         return err;
     };
+    defer preludeLib.close();
 
-    preludeLib.lookup(*fn () callconv(.c) void, "callback").?();
+    const callbacks = try prelude.fetchCallbacks(&preludeLib);
 
     // Init Context
-    var context = try common.CompilerContext.init(allocator, init);
+    var context = try common.CompilerContext.init(allocator, init, callbacks);
     context.log.context = &context;
     errdefer context.deinit();
 
@@ -263,7 +200,7 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
 
 const CreateDirError = std.Io.Dir.CreateDirError;
 
-fn createBuildDir(context: *common.CompilerContext) Error!std.Io.Dir {
+pub fn createBuildDir(context: *common.CompilerContext) Error!std.Io.Dir {
     std.Io.Dir.cwd().createDir(context.io, "build", .default_dir) catch |err| switch (err) {
         CreateDirError.PathAlreadyExists => { },
         else => {

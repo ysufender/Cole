@@ -3,6 +3,7 @@ const defines = @import("defines.zig");
 const collections = @import("../util/collections.zig");
 const cli = @import("cli.zig");
 const Log = @import("log.zig");
+const prelude = @import("prelude.zig");
 
 const Error = @import("common.zig").CompilerError;
 const Lexer = @import("../lexer/lexer.zig");
@@ -70,21 +71,24 @@ io: std.Io,
 
 counts: Counts,
 
+callbacks: prelude.Callbacks = .default,
+
 settings: CompilerSettings,
 log: Log = undefined,
 
-pub fn init(baseAllocator: std.mem.Allocator, mainInit: std.process.Init) Error!Context {
+pub fn init(baseAllocator: std.mem.Allocator, mainInit: std.process.Init, callbacks: prelude.Callbacks) Error!Context {
     var arena = std.heap.ArenaAllocator.init(baseAllocator);
     errdefer arena.deinit();
 
     const allocator = arena.allocator();
 
-    const settings = cli.parseCLI(allocator, mainInit.minimal.args, mainInit.io) catch |err| {
+    var settings = cli.parseCLI(allocator, mainInit.minimal.args, mainInit.io) catch |err| {
         if (err != error.Terminate) {
             Log.err("Couldn't parse CLI input.", .{});
         }
         return err;
     };
+    callbacks.cliParsed(&settings);
     // settings.print(allocator);
 
     var resolved = ResolveMap.empty;
@@ -100,6 +104,7 @@ pub fn init(baseAllocator: std.mem.Allocator, mainInit: std.process.Init) Error!
         .io = mainInit.io,
         .resolved = resolved,
         .settings = settings,
+        .callbacks = callbacks,
         .counts = .{},
     };
 }
