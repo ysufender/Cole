@@ -269,6 +269,31 @@ pub fn getTokens(self: *const Context, tokens: defines.TokenListPtr) *const Lexe
     return &self.tokenMap.items[tokens];
 }
 
+pub fn appendSyntheticToken(self: *Context, file: defines.FilePtr, tokens: defines.TokenListPtr, tokenType: Lexer.TokenType, text: []const u8) Error!defines.TokenPtr {
+    assert(file < self.fileMap.items.len);
+    assert(tokens < self.tokenMap.items.len);
+    const oldSrc = self.fileMap.items[file];
+    const start: defines.Offset = @intCast(oldSrc.len + 1);
+    const newSrc = self.arena.allocator().alloc(u8, oldSrc.len + 1 + text.len) catch return error.AllocatorFailure;
+    @memcpy(newSrc[0..oldSrc.len], oldSrc);
+    newSrc[oldSrc.len] = '\n';
+    @memcpy(newSrc[start..], text);
+    self.fileMap.items[file] = newSrc;
+
+    const old = self.tokenMap.items[tokens];
+    var list = Lexer.TokenList{
+        .inner = old.inner,
+        .len = old.len,
+    };
+    try list.append(self.arena.allocator(), .{
+        .type = tokenType,
+        .start = start,
+        .end = @intCast(start + text.len),
+    });
+    self.tokenMap.items[tokens] = list.slice();
+    return @intCast(self.tokenMap.items[tokens].len - 1);
+}
+
 pub fn registerAST(self: *Context, ast: Parser.AST) Error!defines.ASTPtr {
     const ptr: defines.ASTPtr = @intCast(self.astMap.items.len);
     _ = self.astMap.addOne(self.arena.allocator()) catch return error.AllocatorFailure;

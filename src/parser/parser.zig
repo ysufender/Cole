@@ -209,6 +209,8 @@ pub const ParserHost = extern struct {
     addExtra: *const fn (*anyopaque, Settings.ExternSlice(defines.OpaquePtr)) callconv(.c) defines.OpaquePtr,
     addExpr: *const fn (*anyopaque, u32, defines.OpaquePtr) callconv(.c) defines.ExpressionPtr,
     addStmt: *const fn (*anyopaque, u32, defines.OpaquePtr) callconv(.c) defines.StatementPtr,
+    internToken: *const fn (*anyopaque, Settings.ExternSlice(u8)) callconv(.c) defines.TokenPtr,
+    ensureImport: *const fn (*anyopaque, Settings.ExternSlice(u8)) callconv(.c) bool,
 };
 
 const HostCallbacks = struct {
@@ -342,11 +344,49 @@ const HostCallbacks = struct {
         });
         return ptr;
     }
+
+    fn internToken(ctx: *anyopaque, text: Settings.ExternSlice(u8)) callconv(.c) defines.TokenPtr {
+        const self = fromCtx(ctx);
+        const tokIdx = self.context.appendSyntheticToken(self.file, self.tokensPtr, .Identifier, text.toSlice()) catch return 0;
+        self.tokens = self.context.getTokens(self.tokensPtr);
+        return tokIdx;
+    }
+
+    fn ensureImport(ctx: *anyopaque, moduleName: Settings.ExternSlice(u8)) callconv(.c) bool {
+        const self = fromCtx(ctx);
+        const name = moduleName.toSlice();
+        const fileName = self.context.getFileName(self.file);
+        if (std.mem.eql(u8, fileName, "prelude.cole") or std.mem.indexOf(u8, fileName, "/std/") != null or std.mem.startsWith(u8, fileName, "std/")) {
+            return true;
+        }
+        for (self.statementMask.items) |stmtPtr| {
+            const stmt = self.statementMap.get(stmtPtr);
+            if (stmt.type != .Import) continue;
+            const modExpr = self.extra.items[stmt.value];
+            if (self.expressionMap.items(.type)[modExpr] != .Identifier) continue;
+            const tok = self.expressionMap.items(.value)[modExpr];
+            if (std.mem.eql(u8, self.tokens.get(tok).lexeme(self.context, self.file), name)) {
+                return true;
+            }
+        }
+        const tok = internToken(ctx, moduleName);
+        if (tok == 0) return false;
+        const modExpr = self.alloc(Expression) catch return false;
+        self.expressionMap.set(modExpr, .{ .type = .Identifier, .value = tok });
+        const start: defines.OpaquePtr = @intCast(self.extra.items.len);
+        self.extra.append(self.allocator(), modExpr) catch return false;
+        self.extra.append(self.allocator(), 0) catch return false;
+        const impStmt = self.alloc(Statement) catch return false;
+        self.statementMap.set(impStmt, .{ .type = .Import, .value = start });
+        self.statementMask.insert(self.allocator(), 0, impStmt) catch return false;
+        return true;
+    }
 };
 
 const Parser = @This();
 
 tokens: *const Lexer.TokenList.Slice,
+tokensPtr: defines.TokenListPtr,
 current: defines.TokenPtr,
 
 arena: std.heap.ArenaAllocator,
@@ -385,6 +425,7 @@ pub fn init(base: Allocator, context: *common.CompilerContext, tokensPtr: define
         .file = tokens.items(.start)[0],
         .context = context,
         .tokens = tokens,
+        .tokensPtr = tokensPtr,
         .current = 1,
         .arena = arena,
         .stats = .{ }
@@ -472,6 +513,8 @@ fn makeHost(self: *Parser, hostAlloc: *const Settings.HostAllocator) ParserHost 
         .addExtra = HostCallbacks.addExtra,
         .addExpr = HostCallbacks.addExpr,
         .addStmt = HostCallbacks.addStmt,
+        .internToken = HostCallbacks.internToken,
+        .ensureImport = HostCallbacks.ensureImport,
     };
 }
 
@@ -833,18 +876,6 @@ fn import(self: *Parser) StatementResult {
 //
 
 fn expression(self: *Parser) ExpressionResult {
-    if (!self.skipExprPlugin) {
-        const saved = self.current;
-        var alc = self.allocator();
-        var hostAlloc = Settings.HostAllocator.init(&alc);
-        const host = self.makeHost(&hostAlloc);
-        var out: defines.ExpressionPtr = 0;
-        switch (self.context.callbacks.parseExpressionPlugin(&host, &out)) {
-            .Handled => return out,
-            .Err => return Error.InvalidToken,
-            .Pass => self.current = saved,
-        }
-    }
     return self.assignment();
 }
 
@@ -878,6 +909,18 @@ fn assignment(self: *Parser) ExpressionResult {
 }
 
 fn ifExpression(self: *Parser) ExpressionResult {
+    if (!self.skipExprPlugin) {
+        const saved = self.current;
+        var alc = self.allocator();
+        var hostAlloc = Settings.HostAllocator.init(&alc);
+        const host = self.makeHost(&hostAlloc);
+        var out: defines.ExpressionPtr = 0;
+        switch (self.context.callbacks.parseExpressionPlugin(&host, &out)) {
+            .Handled => return out,
+            .Err => return Error.InvalidToken,
+            .Pass => self.current = saved,
+        }
+    }
     if (!self.match(&.{.If})) {
         return self.switchExpression();
     }

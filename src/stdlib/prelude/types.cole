@@ -160,6 +160,8 @@ pub let ParserHost = struct {
     addExtra: *fn (*mut void, []u32) -> u32,
     addExpr: *fn (*mut void, u32, u32) -> u32,
     addStmt: *fn (*mut void, u32, u32) -> u32,
+    internToken: *fn (*mut void, []u8) -> u32,
+    ensureImport: *fn (*mut void, []u8) -> bool,
 };
 
 pub let Settings = struct {
