@@ -365,7 +365,7 @@ fn dot(self: *Builder, value: defines.Offset) Error!JAIR.Ptr {
             break :blk FieldLayout{
                 .offset = if (isLen) 8 else 0,
                 .type = if (isLen)
-                    comptime Comptime.Folder.Builtin.Type("u32")
+                    comptime Comptime.Folder.Builtin.Type("usize")
                 else
                     comptime Comptime.Folder.Builtin.Type("usize"),
             };
@@ -879,11 +879,11 @@ fn convertConstant(self: *Builder, constant: JIR.Constant.Ptr) Error!JAIR.Consta
             .c_char => |integer| .{ .Byte = .{ @bitCast(integer), true } },
             .c_uchar => |integer| .{ .Byte = .{ @bitCast(integer), false } },
             .c_long => |integer|
-                if (comptime self.typechecker.context.settings.buildInfo.platform == .Windows) .{ .Word = .{ @bitCast(integer), true } }
+                if (comptime @import("builtin").target.os.tag == .windows) .{ .Word = .{ @bitCast(integer), true } }
                 else .{ .Long = .{ @bitCast(integer), true } },
 
             .c_ulong => |integer|
-                if (comptime self.typechecker.context.settings.buildInfo.platform == .Windows) .{ .Word = .{ @bitCast(integer), false } }
+                if (comptime @import("builtin").target.os.tag == .windows) .{ .Word = .{ @bitCast(integer), false } }
                 else .{ .Long = .{ @bitCast(integer), false } },
             .c_size => |integer| .{ .Long = .{ @bitCast(integer), true } },
             .c_short => |integer| .{ .Half = .{ @bitCast(integer), true } },
@@ -1101,7 +1101,7 @@ fn convertType(self: *Builder, id: TypeID) Error!TypeID {
                 .fields = fields: {
                     const fields = self.allocator.alloc(TypeID, 2) catch return Error.AllocatorFailure;
                     fields[0] = try self.convertType(comptime Comptime.Folder.Builtin.Type("usize"));
-                    fields[1] = try self.convertType(comptime Comptime.Folder.Builtin.Type("u32"));
+                    fields[1] = try self.convertType(comptime Comptime.Folder.Builtin.Type("usize"));
                     break :fields fields;
                 },
             } } },

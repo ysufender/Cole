@@ -31,7 +31,10 @@ let Settings = struct {
 };
 
 pub let prelude_cliParsed = #(@export) fn (settings: *mut Settings) -> void {
-    std::debug::print("Settings: %", (Settings))((settings.*));
+    std::debug::print("%", ([]u8))(("Compilation settings:"));
+    for #(@inline) typeInfo(Settings).Struct.fields, |fld| {
+        std::debug::print(("\t%: %"), ([]u8, fld.valueType))((fld.name, field(settings, fld.name)));
+    }
 };
 
 pub let prelude_lexedFile = #(@export) fn () -> void {};

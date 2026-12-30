@@ -9,7 +9,7 @@ export function w $main(w %argc, l %argv) {{
 @empty
     storel 0, %args
     %elen =l add %args, 8
-    storew 0, %elen
+    storel 0, %elen
     jmp @invoke
 
 @convert
@@ -35,8 +35,7 @@ export function w $main(w %argc, l %argv) {{
     %elem =l add %arr, %slot
     storel %str, %elem
     %elemlen =l add %elem, 8
-    %slen32 =w copy %slen
-    storew %slen32, %elemlen
+    storel %slen, %elemlen
     %inext =l add %i, 1
     storel %inext, %ip
     jmp @loop
@@ -44,7 +43,7 @@ export function w $main(w %argc, l %argv) {{
 @finish
     storel %arr, %args
     %alen =l add %args, 8
-    storew %n, %alen
+    storel %nl, %alen
     jmp @invoke
 
 @invoke

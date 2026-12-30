@@ -88,8 +88,9 @@ pub fn init(baseAllocator: std.mem.Allocator, mainInit: std.process.Init, callba
         }
         return err;
     };
-    callbacks.cliParsed(&settings);
-    // settings.print(allocator);
+    var extSettings = settings.toExtern();
+    callbacks.cliParsed(&extSettings);
+    settings = extSettings.toInternal();
 
     var resolved = ResolveMap.empty;
     resolved.ensureTotalCapacity(allocator, 512) catch return error.AllocatorFailure;

@@ -2668,7 +2668,7 @@ pub fn typecheckFieldAccess(self: *Typechecker, on: TypeID, field: []const u8, p
     switch (objectType) {
         .Pointer => |ptr| if (ptr.size == .Slice) {
             if (std.mem.eql(u8, field, "len")) {
-                return comptime Comptime.Folder.Builtin.Type("u32");
+                return comptime Comptime.Folder.Builtin.Type("usize");
             } else if (std.mem.eql(u8, field, "ptr")) {
                 return self.registerType(.{
                     .Pointer = .{
@@ -2705,7 +2705,7 @@ pub fn typecheckFieldAccess(self: *Typechecker, on: TypeID, field: []const u8, p
                 .Struct, .Union => return self.typecheckFieldAccess(ptr.child, field, on, expr),
                 .Pointer => |childPtr| switch (childPtr.size) {
                     .Slice => if (std.mem.eql(u8, field, "len")) {
-                        return comptime Comptime.Folder.Builtin.Type("u32");
+                        return comptime Comptime.Folder.Builtin.Type("usize");
                     } else if (std.mem.eql(u8, field, "ptr")) {
                         return self.registerType(.{
                             .Pointer = .{
@@ -4160,7 +4160,7 @@ pub fn sizeOf(self: *Typechecker, of: TypeID) Error!u32 {
         .CChar, .CUChar => @bitSizeOf(c_char),
         .CInt, .CUInt => @bitSizeOf(c_uint),
         .Pointer => |ptr| switch (ptr.size) {
-            .Slice => @bitSizeOf(*void) + @bitSizeOf(u32) + @abs(@bitSizeOf(*void) - @bitSizeOf(u32)),
+            .Slice => @bitSizeOf(*void) + @bitSizeOf(usize),
             .Single, .C => @bitSizeOf(*void),
         },
         .Function => @bitSizeOf(@TypeOf(&sizeOf)),

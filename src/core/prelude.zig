@@ -25,7 +25,7 @@ pub const Callbacks = struct {
         .completedTypechecking = Callbacks._completedTypechecking,
     };
 
-    cliParsed: *const fn (*Settings) callconv(.c) void,
+    cliParsed: *const fn (*Settings.Extern) callconv(.c) void,
     lexedFile: *const fn () callconv(.c) void,
     parsedFile: *const fn () callconv(.c) void,
     detectedModules: *const fn () callconv(.c) void,
@@ -33,7 +33,7 @@ pub const Callbacks = struct {
     typecheckedExpression: *const fn () callconv(.c) void,
     completedTypechecking: *const fn () callconv(.c) void,
 
-    fn _cliParsed(_: *Settings) callconv(.c) void { }
+    fn _cliParsed(_: *Settings.Extern) callconv(.c) void { }
     fn _lexedFile() callconv(.c) void { }
     fn _parsedFile() callconv(.c) void { }
     fn _detectedModules() callconv(.c) void { }
@@ -43,23 +43,16 @@ pub const Callbacks = struct {
 };
 
 pub fn fetchCallbacks(lib: *std.DynLib) common.CompilerError!Callbacks {
-    const cliParsed = lib.lookup(*fn (*Settings) callconv(.c) void, "prelude_cliParsed") orelse return Error.PreludeError;
-    const lexedFile = lib.lookup(*fn () callconv(.c) void, "prelude_lexedFile") orelse return Error.PreludeError;
-    const parsedFile = lib.lookup(*fn () callconv(.c) void, "prelude_parsedFile") orelse return Error.PreludeError;
-    const detectedModules = lib.lookup(*fn () callconv(.c) void, "prelude_detectedModules") orelse return Error.PreludeError;
-    const typecheckedStatement = lib.lookup(*fn () callconv(.c) void, "prelude_typecheckedStatement") orelse return Error.PreludeError;
-    const typecheckedExpression = lib.lookup(*fn () callconv(.c) void, "prelude_typecheckedExpression") orelse return Error.PreludeError;
-    const completedTypechecking = lib.lookup(*fn () callconv(.c) void, "prelude_completedTypechecking") orelse return Error.PreludeError;
+    var callbacks = Callbacks.default;
 
-    return .{
-        .cliParsed = cliParsed,
-        .lexedFile = lexedFile,
-        .parsedFile = parsedFile,
-        .detectedModules = detectedModules,
-        .typecheckedStatement = typecheckedStatement,
-        .typecheckedExpression = typecheckedExpression,
-        .completedTypechecking = completedTypechecking,
-    };
+    const length = @typeInfo(Callbacks).@"struct".field_names.len;
+    inline for (0..length) |idx| {
+        const name = @typeInfo(Callbacks).@"struct".field_names[idx]; 
+        const typ = @typeInfo(Callbacks).@"struct".field_types[idx]; 
+        @field(callbacks, name) = lib.lookup(typ, "prelude_" ++ name) orelse return Error.PreludeError;
+    }
+
+    return callbacks;
 }
 
 pub fn compile(gpa: std.mem.Allocator, init: std.process.Init) common.CompilerError!std.DynLib {

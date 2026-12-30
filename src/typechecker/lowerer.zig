@@ -256,7 +256,7 @@ pub fn addConstant(self: *Lowerer, valuePtr: Comptime.Value.Ptr, ofTypePtr: Type
                         },
                     });
                     _ = try self.typechecker.builder.addConstant(.{
-                        .Integer = .{ .u32 = @intCast(slice.Size) },
+                        .Integer = .{ .c_size = @intCast(slice.Size) },
                     });
 
                     break :slicePtr .{
@@ -2219,7 +2219,7 @@ fn dot(self: *Lowerer, extraPtr: defines.OpaquePtr) Error!JIR.Ptr {
         } else if (std.mem.eql(u8, member, "len")) return try self.typechecker.builder.literal(
             try self.typechecker.builder.addConstant(.{ .Integer = .{ .u32 = arr.len } }),
         ) else if (ref) {
-            const len = try self.typechecker.builder.literal(try self.typechecker.builder.addConstant(.{ .Integer = .{ .u32 = arr.len } }));
+            const len = try self.typechecker.builder.literal(try self.typechecker.builder.addConstant(.{ .Integer = .{ .c_size = arr.len } }));
             const data = try self.typechecker.builder.dot(obj, try self.typechecker.builder.internString("data"), exprType);
             return try self.typechecker.builder.construct(try self.typechecker.sliceOf(exprType), &.{ data, len });
         } else {
