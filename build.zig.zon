@@ -8,6 +8,18 @@
             .url = "git+https://codeberg.org/ziglang/translate-c?ref=zig-0.17.x#cfac21f3199b2b02ce3fd7db652aa456421fe4ab",
             .hash = "translate_c-2.0.2-Q_BUWvBNBwDnyehSiuAJmdFcMYHYGA-Jc3KiYdrV2Dqx",
         },
+        .minias = .{
+            .url = "https://codeberg.org/ysufender/minias/archive/e54ae95545e799b06e6ba72a06d41144cdabe35a.tar.gz",
+            .hash = "N-V-__8AANEQGwC3ey2OE8WtagmMl-UBH92SHPVzM5KnttlV",
+        },
+        .qbe = .{
+            .url = "https://codeberg.org/ysufender/qbe/archive/224aa96abed679f99769259120579f1a7f3a1731.tar.gz",
+            .hash = "N-V-__8AAC_nGQDuoDzXVefWK4PTIfjiBV4-1Iha2Dn-02Fl",
+        },
+        .tinycc = .{
+            .url = "https://github.com/TinyCC/tinycc/archive/ec246b34fea6d0ff5851f954194a9cfa392067ce.tar.gz",
+            .hash = "N-V-__8AAHE2RgCTaD9N3t9-iOx7vV41-YI8sCJdmIpSCY0w",
+        },
     },
     .paths = .{
         "build.zig",
