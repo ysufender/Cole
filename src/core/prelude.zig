@@ -70,7 +70,7 @@ pub fn compile(gpa: std.mem.Allocator, init: std.process.Init) common.CompilerEr
         .buildInfo = .{
             .isDebug = false,
             .optimization = .O3,
-            .backend = .QBE,
+            .backend = common.CompilerSettings.ExternSlice(u8).from("QBE"),
             .target = .Shared,
         },
         .maxErr = 5,
@@ -105,14 +105,12 @@ pub fn compile(gpa: std.mem.Allocator, init: std.process.Init) common.CompilerEr
     var typechecker = try Typechecker.init(allocator, &context, &modules, &resolved);
     var loweredIR = try typechecker.typecheck(allocator);
 
-    const output = output: switch (context.settings.buildInfo.backend) {
-        .QBE => {
-            var jairBuilder = try backend.QBE.JAIR.Builder.fromJIR(loweredIR.base(), allocator, &typechecker);
-            var jair = try jairBuilder.build();
-            try jair.codegen(&context, &cOut, allocator);
-            break :output try backend.QBE.compile(cOut, allocator, &context);
-        }
-    };
+    const output = if (std.ascii.eqlIgnoreCase(context.settings.buildInfo.backend.toSlice(), "QBE")) output: {
+        var jairBuilder = try backend.QBE.JAIR.Builder.fromJIR(loweredIR.base(), allocator, &typechecker);
+        var jair = try jairBuilder.build();
+        try jair.codegen(&context, &cOut, allocator);
+        break :output try backend.QBE.compile(cOut, allocator, &context);
+    } else return Error.BackendError;
 
     return std.DynLib.open(output) catch |err| {
         common.log.err("Error while loading Prelude {s}: {s}", .{output, @errorName(err)});

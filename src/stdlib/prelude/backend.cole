@@ -1,4 +1,5 @@
 import prelude::types as Types;
+import std::string as String;
 
 pub let codegen = fn (host: *Types::BackendHost, outPath: *mut []u8) -> Types::BackendStatus {
     return @Pass;

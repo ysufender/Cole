@@ -403,7 +403,7 @@ pub let BackendHost = struct {
     allocator: *HostAllocator,
     outputFile: []u8,
     workingDir: []u8,
-    backend: u32,
+    backend: []u8,
     target: u32,
     isDebug: bool,
     nodeCount: u32,

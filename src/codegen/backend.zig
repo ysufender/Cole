@@ -9,10 +9,6 @@ const Dir = std.Io.Dir;
 
 pub const QBE = @import("qbe/backend.zig");
 
-pub const Backend = enum(u32) {
-    QBE,
-};
-
 pub const BackendStatus = enum(u32) {
     Pass,
     Handled,
@@ -62,7 +58,7 @@ pub const BackendHost = extern struct {
     allocator: *const Settings.HostAllocator,
     outputFile: Settings.ExternSlice(u8),
     workingDir: Settings.ExternSlice(u8),
-    backend: u32,
+    backend: Settings.ExternSlice(u8),
     target: u32,
     isDebug: bool,
     nodeCount: u32,
@@ -309,7 +305,7 @@ pub fn runPlugin(ir: JIR.Base, outDir: Dir, allocator: Allocator, context: *comm
         .allocator = &hostAlloc,
         .outputFile = Settings.ExternSlice(u8).from(context.settings.outputFile),
         .workingDir = Settings.ExternSlice(u8).from(context.settings.workingDir),
-        .backend = @intFromEnum(context.settings.buildInfo.backend),
+        .backend = context.settings.buildInfo.backend,
         .target = @intFromEnum(context.settings.buildInfo.target),
         .isDebug = context.settings.buildInfo.isDebug,
         .nodeCount = @intCast(ir.nodes.len),

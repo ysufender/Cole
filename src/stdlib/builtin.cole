@@ -5,10 +5,6 @@ pub let Optimization = enum {
     O3,
 };
 
-pub let Backend = enum {
-    QBE,
-};
-
 pub let Platform = enum {
     Windows,
     Unix,
@@ -23,7 +19,7 @@ pub let Target = enum {
 pub let BuildInfo = struct {
     isDebug: bool,
     optimization: Optimization,
-    backend: Backend,
+    backend: []u8,
     target: Target,
     platform: Platform,
 };

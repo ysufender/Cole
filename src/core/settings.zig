@@ -3,7 +3,6 @@ const log = @import("log.zig");
 const hashmap = @import("../util/hashmap.zig");
 
 const Error = @import("../core/common.zig").CompilerError;
-const Backend = @import("../codegen/backend.zig").Backend;
 
 pub const FlagSet = hashmap.HashMap([]const u8, void);
 
@@ -16,7 +15,7 @@ pub const Target = enum(u32) {
 pub const BuildInfo = extern struct {
     isDebug: bool,
     optimization: Optimize,
-    backend: Backend,
+    backend: ExternSlice(u8),
     target: Target,
     platform: Platform = if (@import("builtin").target.os.tag == .windows) .Windows else .Unix,
 };
@@ -185,7 +184,7 @@ pub fn print(self: *const Self, allocator: std.mem.Allocator) void {
             self.workingDir,
             self.maxErr,
             @tagName(self.buildInfo.optimization),
-            @tagName(self.buildInfo.backend),
+            self.buildInfo.backend.toSlice(),
             @tagName(self.buildInfo.platform),
             std.mem.join(allocator, ", ", self.includeDirs) catch "",
             std.mem.join(allocator, ", ", self.linkDirs) catch "",

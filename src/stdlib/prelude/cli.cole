@@ -47,7 +47,7 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
     _ = cliArgs.&.param(gpa, "--output", "-o", (@String, "out"), "Output file path");
     _ = cliArgs.&.param(gpa, "--working", "-w", (@String, ""), "Working directory");
     _ = cliArgs.&.param(gpa, "--max-err", "-m", (@String, "5"), "Maximum number of errors");
-    _ = cliArgs.&.param(gpa, "--backend", "", (@String, "QBE"), "Target backend (QBE)");
+    _ = cliArgs.&.param(gpa, "--backend", "", (@String, "QBE"), "Target backend (QBE, Uxn)");
     _ = cliArgs.&.param(gpa, "--optimize", "-O", (@String, "1"), "Optimization level (g, 0, 1, 2, 3)");
     _ = cliArgs.&.multi(gpa, "--include", "-I", "Add include directory");
     _ = cliArgs.&.multi(gpa, "--link-dir", "-L", "Add link directory");
@@ -64,7 +64,7 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
     let defaultSettings: Types::Settings = (
         "", "out", host.cwd,
         default, default, default, default,
-        (false, @O1, @QBE, @Executable, @Unix),
+        (false, @O1, "QBE", @Executable, @Unix),
         5, default,
     );
 
@@ -174,15 +174,6 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
     }
 
     let backendStr = cliArgs.&.getStr("--backend", "QBE");
-    let backend: mut builtin::Backend = @QBE;
-    if String::equals(backendStr, "QBE") or String::equals(backendStr, "qbe") {
-        backend = @QBE;
-    }
-    else {
-        Console::error("%", ([]u8))(("Unknown backend."));
-        out.* = (@Err, defaultSettings);
-        return;
-    }
 
     let target: builtin::Target =
         if (cliArgs.&.getBool("--static")) @Static
@@ -199,7 +190,7 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
             linkDirs.items,
             libraries.items,
             cliArgs.rest.items,
-            (isDebug, opt, backend, target, @Unix),
+            (isDebug, opt, backendStr, target, @Unix),
             maxErr,
             cliArgs.flags.items,
         ),

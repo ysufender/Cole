@@ -1,5 +1,4 @@
 const std = @import("std");
-const Backend = @import("src/codegen/backend.zig").Backend;
 const resourcePath = "res/";
 
 const tccHeadersList = [_][]const u8{
@@ -86,7 +85,7 @@ pub fn build(b: *std.Build) void {
 fn addTestStep(b: *std.Build) void {
     const opts = b.addOptions();
     const efile_config = b.option(Config, "config", "Add config to the efile test") orelse .debug;
-    const backend_config = b.option(Backend, "backend", "Select compiler backend") orelse .QBE;
+    const backend_config = b.option([]const u8, "backend", "Select compiler backend") orelse "QBE";
     opts.addOption(bool, "isDebug", true);
     opts.addOption([]const u8, "version", "test");
     opts.addOption([]const u8, "config", @tagName(efile_config));
@@ -95,7 +94,7 @@ fn addTestStep(b: *std.Build) void {
     const runTests = b.addSystemCommand(&.{
         "efile",
         @tagName(efile_config),
-        @tagName(backend_config),
+        backend_config,
         if (b.option(bool, "record", "Run Testy in record mode") orelse false) "record" else "run",
     });
     runTests.setCwd(.{ .cwd_relative = "tests/" });

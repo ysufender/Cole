@@ -1710,7 +1710,7 @@ fn call(self: *Lowerer, stmt: bool, exprPtr: defines.ExpressionPtr, extraPtr: de
                 break :blk try self.typechecker.builder.literal(try self.addConstant(default, argType));
             } else try self.expression(argExpr, argType);
 
-        if (self.typechecker.context.settings.buildInfo.backend == .QBE) {
+        if (std.ascii.eqlIgnoreCase(self.typechecker.context.settings.buildInfo.backend.toSlice(), "QBE")) {
             if (expectedType) |targetType| {
                 if (argType != targetType) {
                     const fromScalar = switch (self.typechecker.typeTable.get(argType)) {
@@ -2396,7 +2396,7 @@ fn report(self: *Lowerer, comptime fmt: []const u8, args: anytype) void {
 }
 
 fn elementOffset(self: *Lowerer, rawIndex: JIR.Ptr, elementType: TypeID) Error!JIR.Ptr {
-    if (self.typechecker.context.settings.buildInfo.backend != .QBE) {
+    if (!std.ascii.eqlIgnoreCase(self.typechecker.context.settings.buildInfo.backend.toSlice(), "QBE")) {
         return rawIndex;
     }
 
@@ -2431,7 +2431,7 @@ fn isScalarType(self: *Lowerer, typeID: TypeID) bool {
 }
 
 fn coerceCallResult(self: *Lowerer, node: JIR.Ptr, returnType: TypeID, ofType: TypeID) Error!JIR.Ptr {
-    if (self.typechecker.context.settings.buildInfo.backend != .QBE) return node;
+    if (!std.ascii.eqlIgnoreCase(self.typechecker.context.settings.buildInfo.backend.toSlice(), "QBE")) return node;
     if (returnType == ofType) return node;
     if (!self.isScalarType(returnType) or !self.isScalarType(ofType)) return node;
 

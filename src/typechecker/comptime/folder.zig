@@ -2479,9 +2479,9 @@ pub fn evalBuildInfo(self: *Folder, extraPtr: defines.OpaquePtr) Error!Comptime.
                 },
             });
             _ = try self.appendValue(.{
-                .Enum = .{
-                    .Type = typeInfo.fields[2].valueType,
-                    .Value = @backingInt(self.typechecker.context.settings.buildInfo.backend),
+                .String = .{
+                    .type = .Cole,
+                    .str = self.typechecker.context.settings.buildInfo.backend.toSlice(),
                 },
             });
             _ = try self.appendValue(.{

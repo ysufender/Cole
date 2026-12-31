@@ -166,13 +166,15 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
         return;
     }
 
-    const output = (try backend.runPlugin(loweredIR.base(), cOut, allocator, &context)) orelse output: switch (context.settings.buildInfo.backend) {
-        .QBE => {
+    const output = (try backend.runPlugin(loweredIR.base(), cOut, allocator, &context)) orelse output: {
+        if (std.ascii.eqlIgnoreCase(context.settings.buildInfo.backend.toSlice(), "QBE")) {
             var jairBuilder = try backend.QBE.JAIR.Builder.fromJIR(loweredIR.base(), allocator, &typechecker);
             var jair = try jairBuilder.build();
             try jair.codegen(&context, &cOut, allocator);
             break :output try backend.QBE.compile(cOut, allocator, &context);
         }
+        common.log.err("Unknown backend: {s}", .{context.settings.buildInfo.backend.toSlice()});
+        return Error.BackendError;
     };
 
     if (context.settings.hasFlag("--run")) {
@@ -212,7 +214,7 @@ pub fn createBuildDir(context: *common.CompilerContext) Error!std.Io.Dir {
     const buildDir = std.Io.Dir.cwd().openDir(context.io, "build", .{})
         catch return Error.IOError;
 
-    const backendName = @tagName(context.settings.buildInfo.backend);
+    const backendName = context.settings.buildInfo.backend.toSlice();
     const backendDir = context.arena.allocator().alloc(u8, backendName.len)
         catch return Error.AllocatorFailure;
     _ = std.ascii.lowerString(backendDir, backendName);
