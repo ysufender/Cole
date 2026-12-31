@@ -1,3 +1,4 @@
+import std::uxn as Uxn;
 import builtin;
 
 import std::io::stream as Stream;
@@ -43,7 +44,10 @@ let Signal = enum {
 };
 
 pub let breakpoint = fn () -> void {
-    if buildInfo().platform == @Windows {
+    if Uxn::isUxn() {
+        Uxn::halt(1);
+    }
+    else if buildInfo().platform == @Windows {
         code "__debugbreak();";
     }
     else {

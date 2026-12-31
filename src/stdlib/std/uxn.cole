@@ -1,0 +1,145 @@
+pub let DEV_SYSTEM_DEBUG: u8 = 0x0e;
+pub let DEV_SYSTEM_STATE: u8 = 0x0f;
+
+pub let DEV_CONSOLE_READ: u8 = 0x12;
+pub let DEV_CONSOLE_TYPE: u8 = 0x17;
+pub let DEV_CONSOLE_WRITE: u8 = 0x18;
+pub let DEV_CONSOLE_ERROR: u8 = 0x19;
+
+pub let DEV_SCREEN_WIDTH: u8 = 0x22;
+pub let DEV_SCREEN_HEIGHT: u8 = 0x24;
+pub let DEV_SCREEN_AUTO: u8 = 0x26;
+pub let DEV_SCREEN_X: u8 = 0x28;
+pub let DEV_SCREEN_Y: u8 = 0x2a;
+pub let DEV_SCREEN_ADDR: u8 = 0x2c;
+pub let DEV_SCREEN_PIXEL: u8 = 0x2e;
+pub let DEV_SCREEN_SPRITE: u8 = 0x2f;
+
+pub let DEV_FILE_NAME: u8 = 0xa8;
+pub let DEV_FILE_LENGTH: u8 = 0xaa;
+pub let DEV_FILE_READ: u8 = 0xac;
+pub let DEV_FILE_WRITE: u8 = 0xae;
+
+pub let isUxn = #(@comptime) fn () -> bool {
+    let b = buildInfo().backend;
+    if b.len != 3 {
+        return false;
+    }
+    return (b[0] == 'u' or b[0] == 'U') and (b[1] == 'x' or b[1] == 'X') and (b[2] == 'n' or b[2] == 'N');
+};
+
+pub let halt = fn (exitCode: u8) -> noreturn {
+    if isUxn() {
+        let codeVal = exitCode;
+        _ = codeVal;
+        code "#80 #0f DEO BRK";
+    }
+    unreachable();
+};
+
+pub let consoleWriteByte = fn (ch: u8) -> void {
+    if isUxn() {
+        _ = ch;
+        code "#fa LDZ2 #0002 SUB2 LDA2 NIP #18 DEO";
+    }
+};
+
+pub let consoleErrorByte = fn (ch: u8) -> void {
+    if isUxn() {
+        _ = ch;
+        code "#fa LDZ2 #0002 SUB2 LDA2 NIP #19 DEO";
+    }
+};
+
+pub let consoleReadByte = fn () -> u8 {
+    if isUxn() {
+        code "#00 #12 DEI";
+        code "#fa LDZ2 #0002 ADD2 #f8 STZ2 #fa LDZ2 LDA2 #fa STZ2 JMP2r";
+    }
+    return 0;
+};
+
+pub let deo = fn (port: u8, val: u8) -> void {
+    if isUxn() {
+        _ = port;
+        _ = val;
+        code "#fa LDZ2 #0004 SUB2 LDA2 NIP #fa LDZ2 #0002 SUB2 LDA2 NIP DEO";
+    }
+};
+
+pub let deo2 = fn (port: u8, val: u32) -> void {
+    if isUxn() {
+        _ = port;
+        _ = val;
+        code "#fa LDZ2 #0004 SUB2 LDA2 #fa LDZ2 #0002 SUB2 LDA2 NIP DEO2";
+    }
+};
+
+pub let dei = fn (port: u8) -> u8 {
+    if isUxn() {
+        _ = port;
+        code "#00 #fa LDZ2 #0002 SUB2 LDA2 NIP DEI";
+        code "#fa LDZ2 #0002 ADD2 #f8 STZ2 #fa LDZ2 LDA2 #fa STZ2 JMP2r";
+    }
+    return 0;
+};
+
+pub let dei2 = fn (port: u8) -> u32 {
+    if isUxn() {
+        _ = port;
+        code "#fa LDZ2 #0002 SUB2 LDA2 NIP DEI2";
+        code "#fa LDZ2 #0002 ADD2 #f8 STZ2 #fa LDZ2 LDA2 #fa STZ2 JMP2r";
+    }
+    return 0;
+};
+
+pub let consoleWrite = fn (s: []u8) -> void {
+    if isUxn() {
+        let i: mut usize = 0;
+        while i < s.len {
+            consoleWriteByte(s[i]);
+            i = i + 1;
+        }
+    }
+};
+
+pub let consoleWriteLine = fn (s: []u8) -> void {
+    if isUxn() {
+        consoleWrite(s);
+        consoleWriteByte('\n');
+    }
+};
+
+pub let consoleError = fn (s: []u8) -> void {
+    if isUxn() {
+        let i: mut usize = 0;
+        while i < s.len {
+            consoleErrorByte(s[i]);
+            i = i + 1;
+        }
+    }
+};
+
+pub let screenSetSize = fn (width: u32, height: u32) -> void {
+    if isUxn() {
+        deo2(DEV_SCREEN_WIDTH, width);
+        deo2(DEV_SCREEN_HEIGHT, height);
+    }
+};
+
+pub let screenPixel = fn (x: u32, y: u32, color: u8) -> void {
+    if isUxn() {
+        deo2(DEV_SCREEN_X, x);
+        deo2(DEV_SCREEN_Y, y);
+        deo(DEV_SCREEN_PIXEL, color);
+    }
+};
+
+pub let screenSprite = fn (x: u32, y: u32, addr: u32, color: u8) -> void {
+    if isUxn() {
+        deo2(DEV_SCREEN_X, x);
+        deo2(DEV_SCREEN_Y, y);
+        deo2(DEV_SCREEN_ADDR, addr);
+        deo(DEV_SCREEN_SPRITE, color);
+    }
+};

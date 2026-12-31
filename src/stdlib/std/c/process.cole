@@ -1,5 +1,6 @@
 import std::c::memory as Memory;
 import std::memory::allocator;
+import std::uxn as Uxn;
 import std::collections::arraylist;
 import std;
 
@@ -192,5 +193,13 @@ let execvp = #(@extern) fn (path: mut [@c]c_char, argv: mut [@c][@c]c_char) -> m
 let read = #(@extern) fn (fd: c_int, buffer: mut [@c]u8, count: c_size) -> mut isize { };
 let waitpid = #(@extern) fn (pid: pid_t, status: mut [@c]c_int, options: c_int) -> mut pid_t { };
 let _exit = #(@extern) fn (c: c_int) -> noreturn { };
-pub let exit = #(@extern) fn (c: c_int) -> noreturn { };
+let _c_exit = #(@extern) fn (c: c_int) -> noreturn { };
+pub let exit = fn (c: c_int) -> noreturn {
+    if Uxn::isUxn() {
+        Uxn::halt(unsafeCast(c));
+    }
+    else {
+        _c_exit(c);
+    }
+};
 

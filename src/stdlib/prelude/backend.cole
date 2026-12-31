@@ -1,6 +1,10 @@
 import prelude::types as Types;
+import prelude::uxn as Uxn;
 import std::string as String;
 
 pub let codegen = fn (host: *Types::BackendHost, outPath: *mut []u8) -> Types::BackendStatus {
+    if String::equals(host.backend, "uxn") or String::equals(host.backend, "Uxn") {
+        return Uxn::compile(host, outPath);
+    }
     return @Pass;
 };
