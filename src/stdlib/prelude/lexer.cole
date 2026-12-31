@@ -8,7 +8,7 @@ pub let lexPlugin = fn (host: *Types::LexerHost) -> bool {
     let ms: mut MemoryStream::MemoryStream = MemoryStream::MemoryStream::init(buf[0..64]);
     Format::write("Unexpected character '%'", (u8))((host.ch), ms.&.ostream());
     let msg: []u8 = ms.buffer[0..ms.windex];
-    host.report(host.ctx, msg, host.start, host.start + 1);
+    host.report(msg, host.start, host.start + 1);
     return false;
 };
 

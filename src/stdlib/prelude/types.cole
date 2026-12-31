@@ -7,9 +7,21 @@ pub let RawSlice = struct {
 
 pub let HostAllocator = struct {
     ctx: *mut void,
-    alloc: *fn (*mut void, usize, usize) -> *mut u8,
-    free: *fn (*mut void, *mut u8, usize, usize) -> void,
-    realloc: *fn (*mut void, *mut u8, usize, usize, usize) -> *mut u8,
+    _alloc: *fn (*mut void, usize, usize) -> *mut u8,
+    _free: *fn (*mut void, *mut u8, usize, usize) -> void,
+    _realloc: *fn (*mut void, *mut u8, usize, usize, usize) -> *mut u8,
+
+    pub let alloc = fn (self: *HostAllocator, size: usize, alignment: usize) -> *mut u8 {
+        return self._alloc(self.ctx, size, alignment);
+    };
+
+    pub let free = fn (self: *HostAllocator, ptr: *mut u8, len: usize, alignment: usize) -> void {
+        self._free(self.ctx, ptr, len, alignment);
+    };
+
+    pub let realloc = fn (self: *HostAllocator, ptr: *mut u8, oldLen: usize, newLen: usize, alignment: usize) -> *mut u8 {
+        return self._realloc(self.ctx, ptr, oldLen, newLen, alignment);
+    };
 };
 
 pub let CliStatus = enum {
@@ -25,8 +37,16 @@ pub let CliHost = struct {
     exeDir: []u8,
     version: []u8,
     isDebug: bool,
-    resolvePath: *fn (*mut void, []u8, *mut []u8) -> bool,
-    setWorkingDir: *fn (*mut void, []u8) -> bool,
+    _resolvePath: *fn (*mut void, []u8, *mut []u8) -> bool,
+    _setWorkingDir: *fn (*mut void, []u8) -> bool,
+
+    pub let resolvePath = fn (self: *CliHost, path: []u8, out: *mut []u8) -> bool {
+        return self._resolvePath(self.ctx, path, out);
+    };
+
+    pub let setWorkingDir = fn (self: *CliHost, dir: []u8) -> bool {
+        return self._setWorkingDir(self.ctx, dir);
+    };
 };
 
 pub let TokenType = enum {
@@ -69,14 +89,46 @@ pub let LexerHost = struct {
     start: u32,
     current: u32,
     end: u32,
-    isAtEnd: *fn (*mut void) -> bool,
-    peek: *fn (*mut void) -> u8,
-    advance: *fn (*mut void) -> u8,
-    match: *fn (*mut void, u8) -> bool,
-    skipWhitespace: *fn (*mut void) -> void,
-    getCurrent: *fn (*mut void) -> u32,
-    addToken: *fn (*mut void, u8, u32, u32) -> bool,
-    report: *fn (*mut void, []u8, u32, u32) -> void,
+    _isAtEnd: *fn (*mut void) -> bool,
+    _peek: *fn (*mut void) -> u8,
+    _advance: *fn (*mut void) -> u8,
+    _match: *fn (*mut void, u8) -> bool,
+    _skipWhitespace: *fn (*mut void) -> void,
+    _getCurrent: *fn (*mut void) -> u32,
+    _addToken: *fn (*mut void, u8, u32, u32) -> bool,
+    _report: *fn (*mut void, []u8, u32, u32) -> void,
+
+    pub let isAtEnd = fn (self: *LexerHost) -> bool {
+        return self._isAtEnd(self.ctx);
+    };
+
+    pub let peek = fn (self: *LexerHost) -> u8 {
+        return self._peek(self.ctx);
+    };
+
+    pub let advance = fn (self: *LexerHost) -> u8 {
+        return self._advance(self.ctx);
+    };
+
+    pub let match = fn (self: *LexerHost, expected: u8) -> bool {
+        return self._match(self.ctx, expected);
+    };
+
+    pub let skipWhitespace = fn (self: *LexerHost) -> void {
+        self._skipWhitespace(self.ctx);
+    };
+
+    pub let getCurrent = fn (self: *LexerHost) -> u32 {
+        return self._getCurrent(self.ctx);
+    };
+
+    pub let addToken = fn (self: *LexerHost, kind: u8, start: u32, end: u32) -> bool {
+        return self._addToken(self.ctx, kind, start, end);
+    };
+
+    pub let report = fn (self: *LexerHost, message: []u8, start: u32, end: u32) -> void {
+        self._report(self.ctx, message, start, end);
+    };
 };
 
 pub let TokenInfo = struct {
@@ -143,25 +195,101 @@ pub let ParserHost = struct {
     fileName: []u8,
     tokenCount: u32,
     current: u32,
-    isAtEnd: *fn (*mut void) -> bool,
-    peek: *fn (*mut void) -> u32,
-    previous: *fn (*mut void) -> u32,
-    advance: *fn (*mut void) -> u32,
-    check: *fn (*mut void, u8) -> bool,
-    match: *fn (*mut void, u8) -> bool,
-    consume: *fn (*mut void, u8, []u8) -> u32,
-    getToken: *fn (*mut void, u32, *mut TokenInfo) -> bool,
-    lexeme: *fn (*mut void, u32) -> []u8,
-    report: *fn (*mut void, []u8, u32) -> void,
-    parseStatement: *fn (*mut void, *mut u32) -> bool,
-    parseStatementDefault: *fn (*mut void, *mut u32) -> bool,
-    parseExpression: *fn (*mut void, *mut u32) -> bool,
-    parseExpressionDefault: *fn (*mut void, *mut u32) -> bool,
-    addExtra: *fn (*mut void, []u32) -> u32,
-    addExpr: *fn (*mut void, u32, u32) -> u32,
-    addStmt: *fn (*mut void, u32, u32) -> u32,
-    internToken: *fn (*mut void, []u8) -> u32,
-    ensureImport: *fn (*mut void, []u8) -> bool,
+    _isAtEnd: *fn (*mut void) -> bool,
+    _peek: *fn (*mut void) -> u32,
+    _previous: *fn (*mut void) -> u32,
+    _advance: *fn (*mut void) -> u32,
+    _check: *fn (*mut void, u8) -> bool,
+    _match: *fn (*mut void, u8) -> bool,
+    _consume: *fn (*mut void, u8, []u8) -> u32,
+    _getToken: *fn (*mut void, u32, *mut TokenInfo) -> bool,
+    _lexeme: *fn (*mut void, u32) -> []u8,
+    _report: *fn (*mut void, []u8, u32) -> void,
+    _parseStatement: *fn (*mut void, *mut u32) -> bool,
+    _parseStatementDefault: *fn (*mut void, *mut u32) -> bool,
+    _parseExpression: *fn (*mut void, *mut u32) -> bool,
+    _parseExpressionDefault: *fn (*mut void, *mut u32) -> bool,
+    _addExtra: *fn (*mut void, []u32) -> u32,
+    _addExpr: *fn (*mut void, u32, u32) -> u32,
+    _addStmt: *fn (*mut void, u32, u32) -> u32,
+    _internToken: *fn (*mut void, []u8) -> u32,
+    _ensureImport: *fn (*mut void, []u8) -> bool,
+
+    pub let isAtEnd = fn (self: *ParserHost) -> bool {
+        return self._isAtEnd(self.ctx);
+    };
+
+    pub let peek = fn (self: *ParserHost) -> u32 {
+        return self._peek(self.ctx);
+    };
+
+    pub let previous = fn (self: *ParserHost) -> u32 {
+        return self._previous(self.ctx);
+    };
+
+    pub let advance = fn (self: *ParserHost) -> u32 {
+        return self._advance(self.ctx);
+    };
+
+    pub let check = fn (self: *ParserHost, kind: u8) -> bool {
+        return self._check(self.ctx, kind);
+    };
+
+    pub let match = fn (self: *ParserHost, kind: u8) -> bool {
+        return self._match(self.ctx, kind);
+    };
+
+    pub let consume = fn (self: *ParserHost, kind: u8, message: []u8) -> u32 {
+        return self._consume(self.ctx, kind, message);
+    };
+
+    pub let getToken = fn (self: *ParserHost, token: u32, out: *mut TokenInfo) -> bool {
+        return self._getToken(self.ctx, token, out);
+    };
+
+    pub let lexeme = fn (self: *ParserHost, token: u32) -> []u8 {
+        return self._lexeme(self.ctx, token);
+    };
+
+    pub let report = fn (self: *ParserHost, message: []u8, token: u32) -> void {
+        self._report(self.ctx, message, token);
+    };
+
+    pub let parseStatement = fn (self: *ParserHost, out: *mut u32) -> bool {
+        return self._parseStatement(self.ctx, out);
+    };
+
+    pub let parseStatementDefault = fn (self: *ParserHost, out: *mut u32) -> bool {
+        return self._parseStatementDefault(self.ctx, out);
+    };
+
+    pub let parseExpression = fn (self: *ParserHost, out: *mut u32) -> bool {
+        return self._parseExpression(self.ctx, out);
+    };
+
+    pub let parseExpressionDefault = fn (self: *ParserHost, out: *mut u32) -> bool {
+        return self._parseExpressionDefault(self.ctx, out);
+    };
+
+    pub let addExtra = fn (self: *ParserHost, values: []u32) -> u32 {
+        return self._addExtra(self.ctx, values);
+    };
+
+    pub let addExpr = fn (self: *ParserHost, kind: u32, value: u32) -> u32 {
+        return self._addExpr(self.ctx, kind, value);
+    };
+
+    pub let addStmt = fn (self: *ParserHost, kind: u32, value: u32) -> u32 {
+        return self._addStmt(self.ctx, kind, value);
+    };
+
+    pub let internToken = fn (self: *ParserHost, text: []u8) -> u32 {
+        return self._internToken(self.ctx, text);
+    };
+
+    pub let ensureImport = fn (self: *ParserHost, moduleName: []u8) -> bool {
+        return self._ensureImport(self.ctx, moduleName);
+    };
 };
 
 pub let Settings = struct {
@@ -180,4 +308,158 @@ pub let Settings = struct {
 pub let CliResult = struct {
     status: CliStatus,
     settings: Settings,
+};
+
+pub let BackendStatus = enum {
+    Pass,
+    Handled,
+    Err,
+};
+
+pub let JirNodeType = enum {
+    TypeDef,
+    FunctionDef,
+    VariableDef,
+    Identifier,
+    Assignment,
+    Return,
+    Scope,
+    Exit,
+    Reference,
+    Dereference,
+    Call,
+    Literal,
+    Add,
+    Sub,
+    Div,
+    Mul,
+    LeftShift,
+    RightShift,
+    Label,
+    Dot,
+    Grouping,
+    Jump,
+    JumpIf,
+    Lesser,
+    LesserEqual,
+    Greater,
+    GreaterEqual,
+    Equal,
+    NotEqual,
+    Ternary,
+    Invert,
+    Xor,
+    BitwiseOr,
+    BitwiseAnd,
+    Not,
+    Negation,
+    Construction,
+    Code,
+    Mod,
+    Discard,
+    StatementExpr,
+};
+
+pub let JirNodeInfo = struct {
+    type: u32,
+    value: u32,
+};
+
+pub let JirFunctionInfo = struct {
+    name: u32,
+    signature: u32,
+    argsPtr: *u32,
+    argsLen: usize,
+    body: u32,
+    source: u32,
+    scope: u32,
+    expr: u32,
+};
+
+pub let JirConstantKind = enum {
+    Integer,
+    String,
+    Float,
+    Aggregate,
+    Array,
+    Undefined,
+    Function,
+    Type,
+    Void,
+};
+
+pub let JirConstantInfo = struct {
+    kind: u32,
+    subKind: u32,
+    u64Val: usize,
+    strPtr: u32,
+    typeId: u32,
+    rangeStart: u32,
+    rangeEnd: u32,
+};
+
+pub let BackendHost = struct {
+    ctx: *mut void,
+    allocator: *HostAllocator,
+    outputFile: []u8,
+    workingDir: []u8,
+    backend: u32,
+    target: u32,
+    isDebug: bool,
+    nodeCount: u32,
+    keyNodeCount: u32,
+    dataCount: u32,
+    stringCount: u32,
+    functionCount: u32,
+    constantCount: u32,
+    _getNode: *fn (*mut void, u32, *mut JirNodeInfo) -> bool,
+    _getKeyNode: *fn (*mut void, u32, *mut u32) -> bool,
+    _getData: *fn (*mut void, u32, *mut u32) -> bool,
+    _getString: *fn (*mut void, u32) -> []u8,
+    _getFunction: *fn (*mut void, u32, *mut JirFunctionInfo) -> bool,
+    _getConstant: *fn (*mut void, u32, *mut JirConstantInfo) -> bool,
+    _openOutput: *fn (*mut void, []u8) -> bool,
+    _writeOutput: *fn (*mut void, []u8) -> bool,
+    _closeOutput: *fn (*mut void, *mut []u8) -> bool,
+    _report: *fn (*mut void, []u8) -> void,
+
+    pub let getNode = fn (self: *BackendHost, index: u32, out: *mut JirNodeInfo) -> bool {
+        return self._getNode(self.ctx, index, out);
+    };
+
+    pub let getKeyNode = fn (self: *BackendHost, index: u32, out: *mut u32) -> bool {
+        return self._getKeyNode(self.ctx, index, out);
+    };
+
+    pub let getData = fn (self: *BackendHost, index: u32, out: *mut u32) -> bool {
+        return self._getData(self.ctx, index, out);
+    };
+
+    pub let getString = fn (self: *BackendHost, index: u32) -> []u8 {
+        return self._getString(self.ctx, index);
+    };
+
+    pub let getFunction = fn (self: *BackendHost, index: u32, out: *mut JirFunctionInfo) -> bool {
+        return self._getFunction(self.ctx, index, out);
+    };
+
+    pub let getConstant = fn (self: *BackendHost, index: u32, out: *mut JirConstantInfo) -> bool {
+        return self._getConstant(self.ctx, index, out);
+    };
+
+    pub let openOutput = fn (self: *BackendHost, name: []u8) -> bool {
+        return self._openOutput(self.ctx, name);
+    };
+
+    pub let writeOutput = fn (self: *BackendHost, chunk: []u8) -> bool {
+        return self._writeOutput(self.ctx, chunk);
+    };
+
+    pub let closeOutput = fn (self: *BackendHost, outPath: *mut []u8) -> bool {
+        return self._closeOutput(self.ctx, outPath);
+    };
+
+    pub let report = fn (self: *BackendHost, message: []u8) -> void {
+        self._report(self.ctx, message);
+    };
 };

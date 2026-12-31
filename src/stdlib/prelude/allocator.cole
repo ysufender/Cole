@@ -3,7 +3,7 @@ import std::memory::allocator as Allocator;
 
 let hostCreate = fn (ctx: *mut void, size: usize) -> Allocator::Result(*mut void) {
     let host: *mut Types::HostAllocator = unsafeCast(ctx);
-    let ptr = host.alloc(host.ctx, size, 8);
+    let ptr = host.alloc(size, 8);
     let ptrAddr: usize = unsafeCast(ptr);
     if ptrAddr == 0 {
         return (@Err, @OutOfMemory);
@@ -13,13 +13,13 @@ let hostCreate = fn (ctx: *mut void, size: usize) -> Allocator::Result(*mut void
 
 let hostDestroy = fn (ctx: *mut void, ptr: *void) -> void {
     let host: *mut Types::HostAllocator = unsafeCast(ctx);
-    host.free(host.ctx, unsafeCast(ptr), 0, 8);
+    host.free(unsafeCast(ptr), 0, 8);
 };
 
 let hostAlloc = fn (ctx: *mut void, count: usize, bytesEach: usize) -> Allocator::Result([]mut void) {
     let host: *mut Types::HostAllocator = unsafeCast(ctx);
     let total: usize = count * bytesEach;
-    let ptr = host.alloc(host.ctx, total, 8);
+    let ptr = host.alloc(total, 8);
     let ptrAddr: usize = unsafeCast(ptr);
     if ptrAddr == 0 {
         return (@Err, @OutOfMemory);
@@ -33,14 +33,14 @@ let hostAlloc = fn (ctx: *mut void, count: usize, bytesEach: usize) -> Allocator
 let hostDealloc = fn (ctx: *mut void, arr: []void) -> void {
     let host: *mut Types::HostAllocator = unsafeCast(ctx);
     let bytes: []mut u8 = unsafeCast(arr);
-    host.free(host.ctx, bytes.ptr, bytes.len, 8);
+    host.free(bytes.ptr, bytes.len, 8);
 };
 
 let hostRealloc = fn (ctx: *mut void, arr: []mut void, count: usize, bytesEach: usize) -> Allocator::Result([]mut void) {
     let host: *mut Types::HostAllocator = unsafeCast(ctx);
     let oldBytes: []mut u8 = unsafeCast(arr);
     let newTotal: usize = count * bytesEach;
-    let ptr = host.realloc(host.ctx, oldBytes.ptr, oldBytes.len, newTotal, 8);
+    let ptr = host.realloc(oldBytes.ptr, oldBytes.len, newTotal, 8);
     let ptrAddr: usize = unsafeCast(ptr);
     if ptrAddr == 0 {
         return (@Err, @OutOfMemory);

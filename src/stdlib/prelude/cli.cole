@@ -104,7 +104,7 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
     _ = includeDirs.&.append(gpa, host.exeDir);
     for cliArgs.&.getMulti("--include"), |raw| {
         let resolved: mut []u8 = "";
-        if !host.resolvePath(host.ctx, raw, resolved.&) {
+        if !host.resolvePath(raw, resolved.&) {
             Console::error("%", ([]u8))(("Given include path couldn't be resolved."));
             out.* = (@Err, defaultSettings);
             return;
@@ -115,7 +115,7 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
     let linkDirs: mut StrList = StrList::empty;
     for cliArgs.&.getMulti("--link-dir"), |raw| {
         let resolved: mut []u8 = "";
-        if !host.resolvePath(host.ctx, raw, resolved.&) {
+        if !host.resolvePath(raw, resolved.&) {
             Console::error("%", ([]u8))(("Given link path couldn't be resolved."));
             out.* = (@Err, defaultSettings);
             return;
@@ -129,13 +129,13 @@ pub let parseCLI = fn (host: *Types::CliHost, args: [][]u8, out: *mut Types::Cli
     let workingDir: mut []u8 = host.cwd;
     let reqWorking = cliArgs.&.getStr("--working", "");
     if reqWorking.len > 0 {
-        if !host.setWorkingDir(host.ctx, reqWorking) {
+        if !host.setWorkingDir(reqWorking) {
             Console::error("%", ([]u8))(("Failed to set working directory."));
             out.* = (@Err, defaultSettings);
             return;
         }
         let resolved: mut []u8 = "";
-        if host.resolvePath(host.ctx, ".", resolved.&) {
+        if host.resolvePath(".", resolved.&) {
             workingDir = resolved;
         }
     }
