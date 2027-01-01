@@ -1,11 +1,21 @@
+pub let DEV_SYSTEM_VECTOR: u8 = 0x00;
+pub let DEV_SYSTEM_EXPANSION: u8 = 0x02;
+pub let DEV_SYSTEM_WST: u8 = 0x04;
+pub let DEV_SYSTEM_RST: u8 = 0x05;
+pub let DEV_SYSTEM_METADATA: u8 = 0x06;
+pub let DEV_SYSTEM_RED: u8 = 0x08;
+pub let DEV_SYSTEM_GREEN: u8 = 0x0a;
+pub let DEV_SYSTEM_BLUE: u8 = 0x0c;
 pub let DEV_SYSTEM_DEBUG: u8 = 0x0e;
 pub let DEV_SYSTEM_STATE: u8 = 0x0f;
 
+pub let DEV_CONSOLE_VECTOR: u8 = 0x10;
 pub let DEV_CONSOLE_READ: u8 = 0x12;
 pub let DEV_CONSOLE_TYPE: u8 = 0x17;
 pub let DEV_CONSOLE_WRITE: u8 = 0x18;
 pub let DEV_CONSOLE_ERROR: u8 = 0x19;
 
+pub let DEV_SCREEN_VECTOR: u8 = 0x20;
 pub let DEV_SCREEN_WIDTH: u8 = 0x22;
 pub let DEV_SCREEN_HEIGHT: u8 = 0x24;
 pub let DEV_SCREEN_AUTO: u8 = 0x26;
@@ -15,10 +25,36 @@ pub let DEV_SCREEN_ADDR: u8 = 0x2c;
 pub let DEV_SCREEN_PIXEL: u8 = 0x2e;
 pub let DEV_SCREEN_SPRITE: u8 = 0x2f;
 
+pub let DEV_CONTROLLER_VECTOR: u8 = 0x80;
+pub let DEV_CONTROLLER_BUTTON: u8 = 0x82;
+pub let DEV_CONTROLLER_KEY: u8 = 0x83;
+
+pub let DEV_MOUSE_VECTOR: u8 = 0x90;
+pub let DEV_MOUSE_X: u8 = 0x92;
+pub let DEV_MOUSE_Y: u8 = 0x94;
+pub let DEV_MOUSE_STATE: u8 = 0x96;
+pub let DEV_MOUSE_SCROLLX: u8 = 0x9a;
+pub let DEV_MOUSE_SCROLLY: u8 = 0x9c;
+
+pub let DEV_FILE_VECTOR: u8 = 0xa0;
+pub let DEV_FILE_SUCCESS: u8 = 0xa2;
+pub let DEV_FILE_STAT: u8 = 0xa4;
+pub let DEV_FILE_DELETE: u8 = 0xa6;
+pub let DEV_FILE_APPEND: u8 = 0xa7;
 pub let DEV_FILE_NAME: u8 = 0xa8;
 pub let DEV_FILE_LENGTH: u8 = 0xaa;
 pub let DEV_FILE_READ: u8 = 0xac;
 pub let DEV_FILE_WRITE: u8 = 0xae;
+
+pub let DEV_DATETIME_YEAR: u8 = 0xc0;
+pub let DEV_DATETIME_MONTH: u8 = 0xc2;
+pub let DEV_DATETIME_DAY: u8 = 0xc3;
+pub let DEV_DATETIME_HOUR: u8 = 0xc4;
+pub let DEV_DATETIME_MINUTE: u8 = 0xc5;
+pub let DEV_DATETIME_SECOND: u8 = 0xc6;
+pub let DEV_DATETIME_DOTW: u8 = 0xc7;
+pub let DEV_DATETIME_DOTY: u8 = 0xc8;
+pub let DEV_DATETIME_ISDST: u8 = 0xca;
 
 pub let isUxn = #(@comptime) fn () -> bool {
     let b = buildInfo().backend;
@@ -35,28 +71,6 @@ pub let halt = fn (exitCode: u8) -> noreturn {
         code "#80 #0f DEO BRK";
     }
     unreachable();
-};
-
-pub let consoleWriteByte = fn (ch: u8) -> void {
-    if isUxn() {
-        _ = ch;
-        code "#fa LDZ2 #0002 SUB2 LDA2 NIP #18 DEO";
-    }
-};
-
-pub let consoleErrorByte = fn (ch: u8) -> void {
-    if isUxn() {
-        _ = ch;
-        code "#fa LDZ2 #0002 SUB2 LDA2 NIP #19 DEO";
-    }
-};
-
-pub let consoleReadByte = fn () -> u8 {
-    if isUxn() {
-        code "#00 #12 DEI";
-        code "#fa LDZ2 #0002 ADD2 #f8 STZ2 #fa LDZ2 LDA2 #fa STZ2 JMP2r";
-    }
-    return 0;
 };
 
 pub let deo = fn (port: u8, val: u8) -> void {
@@ -93,53 +107,95 @@ pub let dei2 = fn (port: u8) -> u32 {
     return 0;
 };
 
-pub let consoleWrite = fn (s: []u8) -> void {
-    if isUxn() {
-        let i: mut usize = 0;
-        while i < s.len {
-            consoleWriteByte(s[i]);
-            i = i + 1;
+pub let Console = struct {
+    pub let WriteByte = fn (ch: u8) -> void {
+        if isUxn() {
+            _ = ch;
+            code "#fa LDZ2 #0002 SUB2 LDA2 NIP #18 DEO";
         }
-    }
-};
+    };
 
-pub let consoleWriteLine = fn (s: []u8) -> void {
-    if isUxn() {
-        consoleWrite(s);
-        consoleWriteByte('\n');
-    }
-};
-
-pub let consoleError = fn (s: []u8) -> void {
-    if isUxn() {
-        let i: mut usize = 0;
-        while i < s.len {
-            consoleErrorByte(s[i]);
-            i = i + 1;
+    pub let ErrorByte = fn (ch: u8) -> void {
+        if isUxn() {
+            _ = ch;
+            code "#fa LDZ2 #0002 SUB2 LDA2 NIP #19 DEO";
         }
-    }
+    };
+
+    pub let ReadByte = fn () -> u8 {
+        if isUxn() {
+            code "#00 #12 DEI";
+            code "#fa LDZ2 #0002 ADD2 #f8 STZ2 #fa LDZ2 LDA2 #fa STZ2 JMP2r";
+        }
+        return 0;
+    };
+
+    let WriteAt = fn (s: []u8, idx: usize) -> void {
+        if isUxn() {
+            _ = s;
+            _ = idx;
+            code "#fa LDZ2 #0002 SUB2 LDA2 LDA2 #fa LDZ2 #0004 SUB2 LDA2 ADD2 LDA #18 DEO";
+        }
+    };
+
+    pub let Write = fn (s: []u8) -> void {
+        if isUxn() {
+            let i: mut usize = 0;
+            while i < s.len {
+                WriteAt(s, i);
+                i = i + 1;
+            }
+        }
+    };
+
+    pub let WriteLine = fn (s: []u8) -> void {
+        if isUxn() {
+            Write(s);
+            WriteByte('\n');
+        }
+    };
+
+    let ErrorAt = fn (s: []u8, idx: usize) -> void {
+        if isUxn() {
+            _ = s;
+            _ = idx;
+            code "#fa LDZ2 #0002 SUB2 LDA2 LDA2 #fa LDZ2 #0004 SUB2 LDA2 ADD2 LDA #19 DEO";
+        }
+    };
+
+    pub let Error = fn (s: []u8) -> void {
+        if isUxn() {
+            let i: mut usize = 0;
+            while i < s.len {
+                ErrorAt(s, i);
+                i = i + 1;
+            }
+        }
+    };
 };
 
-pub let screenSetSize = fn (width: u32, height: u32) -> void {
-    if isUxn() {
-        deo2(DEV_SCREEN_WIDTH, width);
-        deo2(DEV_SCREEN_HEIGHT, height);
-    }
-};
+pub let Screen = struct {
+    pub let SetSize = fn (width: u32, height: u32) -> void {
+        if isUxn() {
+            deo2(DEV_SCREEN_WIDTH, width);
+            deo2(DEV_SCREEN_HEIGHT, height);
+        }
+    };
 
-pub let screenPixel = fn (x: u32, y: u32, color: u8) -> void {
-    if isUxn() {
-        deo2(DEV_SCREEN_X, x);
-        deo2(DEV_SCREEN_Y, y);
-        deo(DEV_SCREEN_PIXEL, color);
-    }
-};
+    pub let Pixel = fn (x: u32, y: u32, color: u8) -> void {
+        if isUxn() {
+            deo2(DEV_SCREEN_X, x);
+            deo2(DEV_SCREEN_Y, y);
+            deo(DEV_SCREEN_PIXEL, color);
+        }
+    };
 
-pub let screenSprite = fn (x: u32, y: u32, addr: u32, color: u8) -> void {
-    if isUxn() {
-        deo2(DEV_SCREEN_X, x);
-        deo2(DEV_SCREEN_Y, y);
-        deo2(DEV_SCREEN_ADDR, addr);
-        deo(DEV_SCREEN_SPRITE, color);
-    }
+    pub let Sprite = fn (x: u32, y: u32, addr: u32, color: u8) -> void {
+        if isUxn() {
+            deo2(DEV_SCREEN_X, x);
+            deo2(DEV_SCREEN_Y, y);
+            deo2(DEV_SCREEN_ADDR, addr);
+            deo(DEV_SCREEN_SPRITE, color);
+        }
+    };
 };

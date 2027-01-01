@@ -10,6 +10,7 @@ let StrList = ArrayList::ArrayList([]u8);
 
 let BASE_ADDR: u32 = 0x0100;
 let STACK_TOP: u32 = 0xfe00;
+let ZP_HEAP: u8 = 0xf6;
 let ZP_SP: u8 = 0xf8;
 let ZP_FP: u8 = 0xfa;
 let SCRATCH_A: u8 = 0xfc;
@@ -23,6 +24,7 @@ let OP_DEO: u8 = 0x17;
 let OP_AND: u8 = 0x1c;
 let OP_SFT: u8 = 0x1f;
 let OP_POP2: u8 = 0x22;
+let OP_SWP2: u8 = 0x24;
 let OP_DUP2: u8 = 0x26;
 let OP_EQU2: u8 = 0x28;
 let OP_NEQ2: u8 = 0x29;
@@ -66,6 +68,7 @@ let VarEntry = struct {
 
 let StringEntry = struct {
     label: []u8,
+    hdrLabel: []u8,
     bytes: []u8,
 };
 
@@ -180,6 +183,13 @@ let emitAddrFixup = fn (e: *mut Emitter, label: []u8) -> void {
     _ = e.fixups.&.append(e.gpa, (offset, label));
 };
 
+let emitRawAddrFixup = fn (e: *mut Emitter, label: []u8) -> void {
+    let offset: usize = e.rom.items.len;
+    emitByte(e, 0);
+    emitByte(e, 0);
+    _ = e.fixups.&.append(e.gpa, (offset, label));
+};
+
 let defineLabel = fn (e: *mut Emitter, name: []u8) -> void {
     let addr: u32 = BASE_ADDR + unsafeCast(e.rom.items.len);
     let i: mut usize = 0;
@@ -219,6 +229,14 @@ let freshLabel = fn (e: *mut Emitter, prefix: []u8) -> []u8 {
         @None -> "0",
     };
     return concat3(e.gpa, "__", concat2(e.gpa, prefix, "_"), idStr);
+};
+
+let getData = fn (e: *mut Emitter, idx: u32) -> u32 {
+    let val: mut u32 = 0;
+    if !e.host.getData(idx, val.&) {
+        fail(e, "invalid JIR data index.");
+    }
+    return val;
 };
 
 let varKey = fn (e: *Emitter, name: []u8, topLevel: bool) -> []u8 {
@@ -278,6 +296,31 @@ let lookupVar = fn (e: *mut Emitter, name: []u8, isGlobal: bool) -> VarEntry {
     return getOrAllocGlobal(e, name);
 };
 
+let resolveFieldOffset = fn (field: []u8) -> u32 {
+    if String::equals(field, "ptr") or String::equals(field, "context") or String::equals(field, "first") {
+        return 0;
+    }
+    if String::equals(field, "len") or String::equals(field, "_write") or String::equals(field, "_read") or String::equals(field, "second") {
+        return 2;
+    }
+    if String::equals(field, "_writeline") or String::equals(field, "_readline") {
+        return 4;
+    }
+    if String::equals(field, "_writebuffer") or String::equals(field, "_readbuffer") {
+        return 6;
+    }
+    if String::equals(field, "_seek") or String::equals(field, "_exhaust") {
+        return 8;
+    }
+    if String::equals(field, "_close") {
+        return 10;
+    }
+    if String::equals(field, "_flush") or String::equals(field, "_tell") {
+        return 12;
+    }
+    return 0;
+};
+
 let emitVarAddr = fn (e: *mut Emitter, v: VarEntry) -> void {
     if v.isGlobal {
         emitAddrFixup(e, v.label);
@@ -298,6 +341,16 @@ let emitLoadVar = fn (e: *mut Emitter, v: VarEntry) -> void {
 let emitStoreVar = fn (e: *mut Emitter, v: VarEntry) -> void {
     emitVarAddr(e, v);
     emitByte(e, OP_STA2);
+};
+
+let emitHeapAlloc = fn (e: *mut Emitter, size: u32) -> void {
+    emitLitByte(e, ZP_HEAP);
+    emitByte(e, OP_LDZ2);
+    emitByte(e, OP_DUP2);
+    emitShort(e, size);
+    emitByte(e, OP_ADD2);
+    emitLitByte(e, ZP_HEAP);
+    emitByte(e, OP_STZ2);
 };
 
 let emitPrologue = fn (e: *mut Emitter, frameSize: u32) -> void {
@@ -386,7 +439,29 @@ let collectLocals = fn (e: *mut Emitter, nodePtr: u32) -> void {
         }
     }
     else if nt == cast(Types::JirNodeType::JumpIf) {
+        collectLocals(e, getData(e, start + 1));
+    }
+    else if nt == cast(Types::JirNodeType::Discard) or nt == cast(Types::JirNodeType::Invert) or nt == cast(Types::JirNodeType::Not) or nt == cast(Types::JirNodeType::Negation) {
+        collectLocals(e, start);
+    }
+    else if nt == cast(Types::JirNodeType::Dereference) {
         collectLocals(e, getData(e, start));
+    }
+    else if nt == cast(Types::JirNodeType::Dot) {
+        collectLocals(e, getData(e, start + 1));
+    }
+    else if nt == cast(Types::JirNodeType::Grouping) {
+        if getData(e, start) > 0 {
+            collectLocals(e, getData(e, start + 1));
+        }
+    }
+    else if nt == cast(Types::JirNodeType::Construction) {
+        let count = getData(e, start + 1);
+        let i: mut u32 = 0;
+        while i < count {
+            collectLocals(e, getData(e, start + 2 + i));
+            i = i + 1;
+        }
     }
     else if nt == cast(Types::JirNodeType::Ternary) {
         collectLocals(e, getData(e, start));
@@ -402,20 +477,63 @@ let collectLocals = fn (e: *mut Emitter, nodePtr: u32) -> void {
             i = i + 1;
         }
     }
+    else if nt == cast(Types::JirNodeType::Add) or nt == cast(Types::JirNodeType::Sub) or nt == cast(Types::JirNodeType::Mul) or nt == cast(Types::JirNodeType::Div) or nt == cast(Types::JirNodeType::Mod) or nt == cast(Types::JirNodeType::LeftShift) or nt == cast(Types::JirNodeType::RightShift) or nt == cast(Types::JirNodeType::BitwiseAnd) or nt == cast(Types::JirNodeType::BitwiseOr) or nt == cast(Types::JirNodeType::Xor) or nt == cast(Types::JirNodeType::Equal) or nt == cast(Types::JirNodeType::NotEqual) or nt == cast(Types::JirNodeType::Lesser) or nt == cast(Types::JirNodeType::Greater) or nt == cast(Types::JirNodeType::LesserEqual) or nt == cast(Types::JirNodeType::GreaterEqual) {
+        collectLocals(e, getData(e, start));
+        collectLocals(e, getData(e, start + 1));
+    }
 };
 
 let internRomString = fn (e: *mut Emitter, bytes: []u8) -> []u8 {
     let lbl = freshLabel(e, "str");
-    _ = e.strings.&.append(e.gpa, (lbl, copySlice(e.gpa, bytes)));
+    let hdrLbl = freshLabel(e, "strh");
+    _ = e.strings.&.append(e.gpa, (lbl, hdrLbl, copySlice(e.gpa, bytes)));
+    return hdrLbl;
+};
+
+let internRawBytes = fn (e: *mut Emitter, bytes: []u8) -> []u8 {
+    let lbl = freshLabel(e, "str");
+    let hdrLbl = freshLabel(e, "strh");
+    _ = e.strings.&.append(e.gpa, (lbl, hdrLbl, copySlice(e.gpa, bytes)));
     return lbl;
 };
 
-let getData = fn (e: *mut Emitter, idx: u32) -> u32 {
-    let val: mut u32 = 0;
-    if !e.host.getData(idx, val.&) {
-        fail(e, "UXN: invalid JIR data index.");
+let isByteIntConst = fn (c: Types::JirConstantInfo) -> bool {
+    return c.kind == cast(Types::JirConstantKind::Integer) and (c.subKind == 2 or c.subKind == 3 or c.subKind == 6 or c.subKind == 7);
+};
+
+let isByteArrayConst = fn (e: *mut Emitter, start: u32, end: u32) -> bool {
+    if end <= start {
+        return false;
     }
-    return val;
+    let i: mut u32 = start;
+    while i < end {
+        let elem: mut Types::JirConstantInfo = default;
+        if !e.host.getConstant(i, elem.&) or !isByteIntConst(elem) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+};
+
+let emitByteArrayConst = fn (e: *mut Emitter, start: u32, end: u32) -> void {
+    let len: usize = cast(end - start);
+    switch allocBytes(e.gpa, len) {
+        @Some -> |buf| {
+            let i: mut usize = 0;
+            while i < len {
+                let elem: mut Types::JirConstantInfo = default;
+                _ = e.host.getConstant(start + unsafeCast(i), elem.&);
+                buf[i] = unsafeCast(elem.u64Val & 0xff);
+                i = i + 1;
+            }
+            let lbl = internRawBytes(e, buf[0..len]);
+            emitAddrFixup(e, lbl);
+        }
+        @None -> {
+            emitShort(e, 0);
+        }
+    }
 };
 
 let isHexDigit = fn (ch: u8) -> bool {
@@ -543,38 +661,40 @@ let emitInlineCode = fn (e: *mut Emitter, src: []u8) -> void {
                 emitShort(e, parseHexU16(hex));
             }
             else {
-                fail(e, "UXN: invalid hex literal in inline code.");
+                fail(e, "invalid hex literal in inline code.");
                 return;
             }
         }
         else if tok[0] == '@' {
             if tok.len < 2 {
-                fail(e, "UXN: empty label in inline code.");
+                fail(e, "empty label in inline code.");
                 return;
             }
             defineLabel(e, copySlice(e.gpa, tok[1..tok.len]));
         }
         else if tok[0] == ';' {
             if tok.len < 2 {
-                fail(e, "UXN: empty label reference in inline code.");
+                fail(e, "empty label reference in inline code.");
                 return;
             }
             emitAddrFixup(e, copySlice(e.gpa, tok[1..tok.len]));
-        }
-        else if tok.len == 2 and isHexSlice(tok) {
-            emitByte(e, parseHexU8(tok));
-        }
-        else if tok.len == 4 and isHexSlice(tok) {
-            let val: u32 = parseHexU16(tok);
-            emitByte(e, unsafeCast(val >> 8));
-            emitByte(e, unsafeCast(val & 0xff));
         }
         else {
             switch parseOpcode(tok) {
                 @Some -> |op| emitByte(e, op);
                 @None -> {
-                    fail(e, "UXN: unknown opcode in inline code.");
-                    return;
+                    if tok.len == 2 and isHexSlice(tok) {
+                        emitByte(e, parseHexU8(tok));
+                    }
+                    else if tok.len == 4 and isHexSlice(tok) {
+                        let val: u32 = parseHexU16(tok);
+                        emitByte(e, unsafeCast(val >> 8));
+                        emitByte(e, unsafeCast(val & 0xff));
+                    }
+                    else {
+                        fail(e, "unknown opcode in inline code.");
+                        return;
+                    }
                 }
             }
         }
@@ -584,11 +704,13 @@ let emitInlineCode = fn (e: *mut Emitter, src: []u8) -> void {
 let emitConstant = fn (e: *mut Emitter, constPtr: u32) -> void {
     let c: mut Types::JirConstantInfo = default;
     if !e.host.getConstant(constPtr, c.&) {
-        fail(e, "UXN: invalid constant index.");
+        fail(e, "invalid constant index.");
         return;
     }
     let kindInt: u32 = cast(Types::JirConstantKind::Integer);
     let kindStr: u32 = cast(Types::JirConstantKind::String);
+    let kindAgg: u32 = cast(Types::JirConstantKind::Aggregate);
+    let kindArr: u32 = cast(Types::JirConstantKind::Array);
     let kindFn: u32 = cast(Types::JirConstantKind::Function);
 
     if c.kind == kindInt {
@@ -596,12 +718,77 @@ let emitConstant = fn (e: *mut Emitter, constPtr: u32) -> void {
     }
     else if c.kind == kindStr {
         let s = e.host.getString(c.strPtr);
-        let lbl = internRomString(e, s);
-        emitAddrFixup(e, lbl);
+        let hdrLbl = internRomString(e, s);
+        emitAddrFixup(e, hdrLbl);
+    }
+    else if c.kind == kindArr {
+        if c.rangeEnd <= c.rangeStart {
+            emitShort(e, 0);
+        }
+        else if isByteArrayConst(e, c.rangeStart, c.rangeEnd) {
+            emitByteArrayConst(e, c.rangeStart, c.rangeEnd);
+        }
+        else {
+            let count: u32 = c.rangeEnd - c.rangeStart;
+            emitHeapAlloc(e, count * 2);
+            let i: mut u32 = 0;
+            while i < count {
+                emitByte(e, OP_DUP2);
+                emitConstant(e, c.rangeStart + i);
+                emitByte(e, OP_SWP2);
+                let off: u32 = i * 2;
+                if off > 0 {
+                    emitShort(e, off);
+                    emitByte(e, OP_ADD2);
+                }
+                emitByte(e, OP_STA2);
+                i = i + 1;
+            }
+        }
+    }
+    else if c.kind == kindAgg {
+        if c.rangeEnd <= c.rangeStart {
+            emitShort(e, 0);
+        }
+        else if c.rangeEnd - c.rangeStart == 1 {
+            let elem: mut Types::JirConstantInfo = default;
+            if e.host.getConstant(c.rangeStart, elem.&) and elem.kind == kindInt {
+                emitConstant(e, c.rangeStart);
+            }
+            else {
+                emitHeapAlloc(e, 2);
+                emitByte(e, OP_DUP2);
+                emitConstant(e, c.rangeStart);
+                emitByte(e, OP_SWP2);
+                emitByte(e, OP_STA2);
+            }
+        }
+        else {
+            let count: u32 = c.rangeEnd - c.rangeStart;
+            emitHeapAlloc(e, count * 2);
+            let i: mut u32 = 0;
+            while i < count {
+                emitByte(e, OP_DUP2);
+                emitConstant(e, c.rangeStart + i);
+                emitByte(e, OP_SWP2);
+                let off: u32 = i * 2;
+                if off > 0 {
+                    emitShort(e, off);
+                    emitByte(e, OP_ADD2);
+                }
+                emitByte(e, OP_STA2);
+                i = i + 1;
+            }
+        }
     }
     else if c.kind == kindFn {
         let name = e.host.getString(c.strPtr);
-        emitAddrFixup(e, concat2(e.gpa, "fn_", name));
+        if hasFnName(e, name) {
+            emitAddrFixup(e, concat2(e.gpa, "fn_", name));
+        }
+        else {
+            emitShort(e, 0);
+        }
     }
     else {
         emitShort(e, 0);
@@ -611,7 +798,7 @@ let emitConstant = fn (e: *mut Emitter, constPtr: u32) -> void {
 let emitFunction = fn (e: *mut Emitter, fnPtr: u32) -> void {
     let func: mut Types::JirFunctionInfo = default;
     if !e.host.getFunction(fnPtr, func.&) {
-        fail(e, "UXN: invalid function index.");
+        fail(e, "invalid function index.");
         return;
     }
     let name = e.host.getString(func.name);
@@ -691,7 +878,7 @@ let emitNode = fn (e: *mut Emitter, nodePtr: u32) -> void {
     }
     else if nt == cast(Types::JirNodeType::Identifier) {
         let name = e.host.getString(getData(e, start));
-        let isGlobal = (getData(e, start + 1) & 1) != 0;
+        let isGlobal = (getData(e, start + 1) & 2) != 0;
         if hasFnName(e, name) {
             emitAddrFixup(e, concat2(e.gpa, "fn_", name));
         }
@@ -708,12 +895,22 @@ let emitNode = fn (e: *mut Emitter, nodePtr: u32) -> void {
         if e.host.getNode(lhsPtr, lhs.&) {
             if lhs.type == cast(Types::JirNodeType::Identifier) {
                 let name = e.host.getString(getData(e, lhs.value));
-                let isGlobal = (getData(e, lhs.value + 1) & 1) != 0;
+                let isGlobal = (getData(e, lhs.value + 1) & 2) != 0;
                 let v = lookupVar(e, name, isGlobal);
                 emitStoreVar(e, v);
             }
             else if lhs.type == cast(Types::JirNodeType::Dereference) {
                 emitNode(e, getData(e, lhs.value));
+                emitByte(e, OP_STA2);
+            }
+            else if lhs.type == cast(Types::JirNodeType::Dot) {
+                let field = e.host.getString(getData(e, lhs.value + 2));
+                let offset = resolveFieldOffset(field);
+                emitNode(e, getData(e, lhs.value + 1));
+                if offset > 0 {
+                    emitShort(e, offset);
+                    emitByte(e, OP_ADD2);
+                }
                 emitByte(e, OP_STA2);
             }
             else {
@@ -758,7 +955,7 @@ let emitNode = fn (e: *mut Emitter, nodePtr: u32) -> void {
         let target: mut Types::JirNodeInfo = default;
         if e.host.getNode(start, target.&) and target.type == cast(Types::JirNodeType::Identifier) {
             let name = e.host.getString(getData(e, target.value));
-            let isGlobal = (getData(e, target.value + 1) & 1) != 0;
+            let isGlobal = (getData(e, target.value + 1) & 2) != 0;
             let v = lookupVar(e, name, isGlobal);
             emitVarAddr(e, v);
         }
@@ -896,7 +1093,7 @@ let emitNode = fn (e: *mut Emitter, nodePtr: u32) -> void {
         emitByte(e, OP_JMP2);
     }
     else if nt == cast(Types::JirNodeType::JumpIf) {
-        let name = e.host.getString(start);
+        let name = e.host.getString(getData(e, start));
         emitNode(e, getData(e, start + 1));
         emitShort(e, 0x0000);
         emitByte(e, OP_NEQ2);
@@ -931,21 +1128,52 @@ let emitNode = fn (e: *mut Emitter, nodePtr: u32) -> void {
         emitByte(e, OP_POP2);
     }
     else if nt == cast(Types::JirNodeType::Dot) {
+        let field = e.host.getString(getData(e, start + 2));
+        let offset = resolveFieldOffset(field);
         emitNode(e, getData(e, start + 1));
+        if offset > 0 {
+            emitShort(e, offset);
+            emitByte(e, OP_ADD2);
+        }
+        emitByte(e, OP_LDA2);
     }
     else if nt == cast(Types::JirNodeType::Construction) {
         let count = getData(e, start + 1);
-        if count > 0 {
-            emitNode(e, getData(e, start + 2));
-            let i: mut u32 = 1;
-            while i < count {
-                emitNode(e, getData(e, start + 2 + i));
-                emitByte(e, OP_POP2);
-                i = i + 1;
+        if count == 0 {
+            emitShort(e, 0);
+        }
+        else if count == 1 {
+            let argPtr = getData(e, start + 2);
+            let argNode: mut Types::JirNodeInfo = default;
+            if e.host.getNode(argPtr, argNode.&) and argNode.type == cast(Types::JirNodeType::Literal) {
+                let c: mut Types::JirConstantInfo = default;
+                if e.host.getConstant(argNode.value, c.&) and c.kind == cast(Types::JirConstantKind::Aggregate) {
+                    emitHeapAlloc(e, 2);
+                    emitByte(e, OP_DUP2);
+                    emitNode(e, argPtr);
+                    emitByte(e, OP_SWP2);
+                    emitByte(e, OP_STA2);
+                    return;
+                }
             }
+            emitNode(e, argPtr);
         }
         else {
-            emitShort(e, 0);
+            let size: u32 = count * 2;
+            emitHeapAlloc(e, size);
+            let i: mut u32 = 0;
+            while i < count {
+                emitByte(e, OP_DUP2);
+                emitNode(e, getData(e, start + 2 + i));
+                emitByte(e, OP_SWP2);
+                let off: u32 = i * 2;
+                if off > 0 {
+                    emitShort(e, off);
+                    emitByte(e, OP_ADD2);
+                }
+                emitByte(e, OP_STA2);
+                i = i + 1;
+            }
         }
     }
 };
@@ -959,6 +1187,11 @@ let emitStrings = fn (e: *mut Emitter) -> void {
             i = i + 1;
         }
         emitByte(e, 0);
+        defineLabel(e, entry.hdrLabel);
+        emitRawAddrFixup(e, entry.label);
+        let lenVal: u32 = unsafeCast(entry.bytes.len);
+        emitByte(e, unsafeCast(lenVal >> 8));
+        emitByte(e, unsafeCast(lenVal & 0xff));
     }
 };
 
@@ -970,7 +1203,7 @@ let patchFixups = fn (e: *mut Emitter) -> bool {
                 e.rom.items[fix.offset + 1] = unsafeCast(addr & 0xff);
             }
             @None -> {
-                fail(e, concat2(e.gpa, "UXN: unresolved symbol or label: ", fix.label));
+                fail(e, concat2(e.gpa, "unresolved symbol or label: ", fix.label));
                 return false;
             }
         }
@@ -1005,46 +1238,73 @@ pub let compile = fn (host: *Types::BackendHost, outPath: *mut []u8) -> Types::B
         fi = fi + 1;
     }
 
+    let entryName: mut []u8 = "";
+    let entryLabel: mut []u8 = "";
+    if hasFnName(e.&, "root::main") {
+        entryName = "root::main";
+        entryLabel = "fn_root::main";
+    }
+    else if hasFnName(e.&, "main") {
+        entryName = "main";
+        entryLabel = "fn_main";
+    }
+    else {
+        host.report("missing 'main' entry function.");
+        return @Err;
+    }
+
     emitShort(e.&, STACK_TOP);
     emitLitByte(e.&, ZP_SP);
     emitByte(e.&, OP_STZ2);
     emitShort(e.&, STACK_TOP);
     emitLitByte(e.&, ZP_FP);
     emitByte(e.&, OP_STZ2);
+    emitAddrFixup(e.&, "__heap_start");
+    emitLitByte(e.&, ZP_HEAP);
+    emitByte(e.&, OP_STZ2);
+    emitAddrFixup(e.&, "__init");
+    emitByte(e.&, OP_JMP2);
 
+    let i: mut u32 = 0;
+    let mainIdx: mut u32 = 0;
+    let mainArgCount: mut usize = 0;
+    while i < host.functionCount and !e.failed {
+        let func: mut Types::JirFunctionInfo = default;
+        if host.getFunction(i, func.&) and String::equals(host.getString(func.name), entryName) {
+            mainIdx = i;
+            mainArgCount = func.argsLen;
+        }
+        else {
+            emitFunction(e.&, i);
+        }
+        i = i + 1;
+    }
+
+    defineLabel(e.&, "__init");
     let ki: mut u32 = 0;
     while ki < host.keyNodeCount {
         let keyPtr: mut u32 = 0;
         if host.getKeyNode(ki, keyPtr.&) {
             let node: mut Types::JirNodeInfo = default;
             if host.getNode(keyPtr, node.&) and node.type == cast(Types::JirNodeType::VariableDef) {
-                emitNode(e.&, keyPtr);
+                if getData(e.&, node.value) != 0 {
+                    emitNode(e.&, keyPtr);
+                }
             }
         }
         ki = ki + 1;
     }
 
-    let entryLabel: mut []u8 = "";
-    if hasFnName(e.&, "root::main") {
-        entryLabel = "fn_root::main";
-    }
-    else if hasFnName(e.&, "main") {
-        entryLabel = "fn_main";
-    }
-    else {
-        host.report("UXN: missing 'main' entry function.");
-        return @Err;
+    let mai: mut usize = 0;
+    while mai < mainArgCount {
+        emitShort(e.&, 0);
+        mai = mai + 1;
     }
 
     emitAddrFixup(e.&, entryLabel);
     emitByte(e.&, OP_JSR2);
     emitHalt(e.&);
-
-    let i: mut u32 = 0;
-    while i < host.functionCount and !e.failed {
-        emitFunction(e.&, i);
-        i = i + 1;
-    }
+    emitFunction(e.&, mainIdx);
 
     emitStrings(e.&);
     for e.globals.items, |lbl| {
@@ -1052,13 +1312,19 @@ pub let compile = fn (host: *Types::BackendHost, outPath: *mut []u8) -> Types::B
         emitByte(e.&, 0);
         emitByte(e.&, 0);
     }
+    defineLabel(e.&, "__heap_start");
+
     if e.failed or !patchFixups(e.&) {
         return @Err;
     }
 
     let outName = concat2(gpa, host.outputFile, ".rom");
+    let symName = concat2(gpa, outName, ".sym");
+    if !writeSymFile(e.&, symName) {
+        return @Err;
+    }
     if !host.openOutput(outName) {
-        host.report("UXN: failed to open output ROM file.");
+        host.report("failed to open output ROM file.");
         return @Err;
     }
 
@@ -1070,16 +1336,58 @@ pub let compile = fn (host: *Types::BackendHost, outPath: *mut []u8) -> Types::B
             end = e.rom.items.len;
         }
         if !host.writeOutput(e.rom.items[pos..end]) {
-            host.report("UXN: failed to write output ROM chunk.");
+            host.report("failed to write output ROM chunk.");
             return @Err;
         }
         pos = end;
     }
 
     if !host.closeOutput(outPath) {
-        host.report("UXN: failed to close output ROM file.");
+        host.report("failed to close output ROM file.");
         return @Err;
     }
 
     return @Handled;
+};
+
+let writeSymFile = fn (e: *Emitter, symName: []u8) -> bool {
+    let symBytes: mut ByteList = ByteList::empty;
+    for e.labels.items, |entry| {
+        let hi: u8 = unsafeCast((entry.addr >> 8) & 0xff);
+        let lo: u8 = unsafeCast(entry.addr & 0xff);
+        _ = symBytes.&.append(e.gpa, hi);
+        _ = symBytes.&.append(e.gpa, lo);
+        let ni: mut usize = 0;
+        while ni < entry.name.len {
+            _ = symBytes.&.append(e.gpa, entry.name[ni]);
+            ni = ni + 1;
+        }
+        _ = symBytes.&.append(e.gpa, 0);
+    }
+
+    if !e.host.openOutput(symName) {
+        e.host.report("failed to open output SYM file.");
+        return false;
+    }
+
+    let chunkSize: usize = 4096;
+    let pos: mut usize = 0;
+    while pos < symBytes.items.len {
+        let end: mut usize = pos + chunkSize;
+        if end > symBytes.items.len {
+            end = symBytes.items.len;
+        }
+        if !e.host.writeOutput(symBytes.items[pos..end]) {
+            e.host.report("failed to write output SYM chunk.");
+            return false;
+        }
+        pos = end;
+    }
+
+    let symPath: mut []u8 = "";
+    if !e.host.closeOutput(symPath.&) {
+        e.host.report("failed to close output SYM file.");
+        return false;
+    }
+    return true;
 };

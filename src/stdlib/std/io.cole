@@ -88,38 +88,38 @@ pub let StdIn = fn () -> Stream::Input {
 };
 
 let uxnOutWrite = fn (stream: *mut void, ch: u8) -> Stream::Result {
-    Uxn::consoleWriteByte(ch);
+    Uxn::Console::WriteByte(ch);
     return @Ok;
 };
 
 let uxnOutWriteLine = fn (stream: *mut void, str: []u8) -> Stream::Result {
-    Uxn::consoleWriteLine(str);
+    Uxn::Console::WriteLine(str);
     return @Ok;
 };
 
 let uxnOutWriteBuffer = fn (stream: *mut void, buf: []u8) -> Stream::Result {
-    Uxn::consoleWrite(buf);
+    Uxn::Console::Write(buf);
     return @Ok;
 };
 
 let uxnErrWrite = fn (stream: *mut void, ch: u8) -> Stream::Result {
-    Uxn::consoleErrorByte(ch);
+    Uxn::Console::ErrorByte(ch);
     return @Ok;
 };
 
 let uxnErrWriteLine = fn (stream: *mut void, str: []u8) -> Stream::Result {
-    Uxn::consoleError(str);
-    Uxn::consoleErrorByte('\n');
+    Uxn::Console::Error(str);
+    Uxn::Console::ErrorByte('\n');
     return @Ok;
 };
 
 let uxnErrWriteBuffer = fn (stream: *mut void, buf: []u8) -> Stream::Result {
-    Uxn::consoleError(buf);
+    Uxn::Console::Error(buf);
     return @Ok;
 };
 
 let uxnInRead = fn (stream: *mut void) -> Stream::Input::ReadResult {
-    return (@Ok, Uxn::consoleReadByte());
+    return (@Ok, Uxn::Console::ReadByte());
 };
 
 let uxnInReadLine = fn (stream: *mut void, allocator: Allocator::Allocator) -> Stream::Input::ReadLineResult {
@@ -129,7 +129,7 @@ let uxnInReadLine = fn (stream: *mut void, allocator: Allocator::Allocator) -> S
 let uxnInReadBuffer = fn (stream: *mut void, buffer: []mut u8) -> Stream::Input::ReadLineResult {
     let i: mut usize = 0;
     while i < buffer.len {
-        buffer[i] = Uxn::consoleReadByte();
+        buffer[i] = Uxn::Console::ReadByte();
         i = i + 1;
     }
     return (@Ok, buffer);
