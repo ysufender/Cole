@@ -28,7 +28,7 @@ pub const Builder = @import("jir/builder.zig");
 pub const InternTable = std.array_hash_map.String(void);
 pub const Ptr = defines.Offset;
 
-pub const Node = struct {
+pub const Node = extern struct {
     pub const List = MultiArrayList(Node);
 
     pub const Type = enum {
@@ -145,6 +145,7 @@ pub const Base = struct {
     constants: Constant.List,
     functions: Function.List,
     nodes: Node.List.Slice,
+    nodeTypes: []const TypeID,
     keyNodes: []const Ptr,
     data: []const u32,
     topLevelAsms: std.ArrayList(defines.StringPtr).Slice,
@@ -192,6 +193,7 @@ typeNames: TypeNameMap,
 constants: Constant.List,
 functions: Function.List,
 nodes: Node.List.Slice,
+nodeTypes: []const TypeID,
 metadata: Builder.MetadataMap,
 typeToJirMap: collections.HashMap(TypeID, Ptr),
 topLevelAsms: std.ArrayList(defines.StringPtr).Slice,
@@ -222,6 +224,7 @@ pub fn base(self: *const JIR) Base {
         .constants = self.constants,
         .functions = self.functions,
         .nodes = self.nodes,
+        .nodeTypes = self.nodeTypes,
         .keyNodes = self.keyNodes,
         .data = self.data,
         .topLevelAsms = self.topLevelAsms,

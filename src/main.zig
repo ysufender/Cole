@@ -166,7 +166,7 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
         return;
     }
 
-    const output = (try backend.runPlugin(loweredIR.base(), cOut, allocator, &context)) orelse output: {
+    const output = output: {
         if (std.ascii.eqlIgnoreCase(context.settings.buildInfo.backend.toSlice(), "QBE")) {
             var jairBuilder = try backend.QBE.JAIR.Builder.fromJIR(loweredIR.base(), allocator, &typechecker);
             var jair = try jairBuilder.build();

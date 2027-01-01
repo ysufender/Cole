@@ -88,7 +88,7 @@ pub let get = fn (self: *INI, sectionName: mut []u8, fieldName: mut []u8) -> *Va
             if pair.value.tag == @Ref {
                 sectionName = pair.value.Ref.Section;
                 fieldName = pair.value.Ref.Field;
-                jdx = section.values.len;
+                jdx = unsafeCast(section.values.len);
                 idx = 0;
                 continue;
             }

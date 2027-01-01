@@ -28,6 +28,7 @@ functionDefCache: collections.HashMap(JIR.Function.Ptr, void),
 loweredBodies: collections.HashMap(defines.ScopePtr, void),
 metadata: MetadataMap,
 nodes: JIR.Node.List,
+nodeTypes: std.ArrayList(TypeID),
 data: std.ArrayList(u32),
 allocator: Allocator,
 keyNodes: std.ArrayList(JIR.Ptr),
@@ -61,6 +62,8 @@ pub fn init(allocator: Allocator, counts: common.CompilerContext.Counts, typeche
 
     return .{
         .nodes = try JIR.Node.List.init(allocator, counts.statements + counts.expressions),
+        .nodeTypes = std.ArrayList(TypeID).initCapacity(allocator, counts.statements + counts.expressions)
+            catch return Error.AllocatorFailure,
         .keyNodes = std.ArrayList(JIR.Ptr).initCapacity(allocator, counts.statements + counts.expressions)
             catch return Error.AllocatorFailure,
         .data = std.ArrayList(u32).initCapacity(allocator, (counts.statements + counts.expressions) / 2)
@@ -90,6 +93,7 @@ pub fn build(self: *const Builder, allocator: Allocator) Error!JIR {
         .constants = try collections.deepCopy(self.constants.slice(), allocator),
         .functions = try collections.deepCopy(self.functions.slice(), allocator),
         .nodes = try collections.deepCopy(self.nodes.slice(), allocator),
+        .nodeTypes = try collections.deepCopy(self.nodeTypes.items, allocator),
         .keyNodes = try collections.deepCopy(self.keyNodes.items, allocator),
         .data = try collections.deepCopy(self.data.items, allocator),
         .topLevelAsms = try collections.deepCopy(self.topLevelAsms.items, allocator),
@@ -150,6 +154,80 @@ pub fn addKeyNode(self: *Builder, node: JIR.Ptr) Error!void {
     return self.keyNodes.append(self.allocator, node);
 }
 
+fn addNode(self: *Builder, nodeType: JIR.Node.Type, value: u32, typeID: TypeID) Error!JIR.Ptr {
+    const res = self.nodes.addOne(self.allocator) catch return Error.AllocatorFailure;
+    self.nodeTypes.append(self.allocator, typeID) catch return Error.AllocatorFailure;
+    self.nodes.set(res, .{
+        .type = nodeType,
+        .value = value,
+    });
+    return res;
+}
+
+fn nodeTypeOf(self: *const Builder, ptr: JIR.Ptr) TypeID {
+    return if (ptr < self.nodeTypes.items.len) self.nodeTypes.items[ptr] else 0;
+}
+
+fn constantType(self: *const Builder, constantPtr: JIR.Constant.Ptr) TypeID {
+    return switch (self.constants.get(constantPtr)) {
+        .Integer => |iv| switch (iv) {
+            .i32 => comptime Comptime.Folder.Builtin.Type("i32"),
+            .u32 => comptime Comptime.Folder.Builtin.Type("u32"),
+            .i8 => comptime Comptime.Folder.Builtin.Type("i8"),
+            .u8 => comptime Comptime.Folder.Builtin.Type("u8"),
+            .c_int => comptime Comptime.Folder.Builtin.Type("c_int"),
+            .c_uint => comptime Comptime.Folder.Builtin.Type("c_uint"),
+            .c_char => comptime Comptime.Folder.Builtin.Type("c_char"),
+            .c_uchar => comptime Comptime.Folder.Builtin.Type("c_uchar"),
+            .c_long => comptime Comptime.Folder.Builtin.Type("c_long"),
+            .c_ulong => comptime Comptime.Folder.Builtin.Type("c_ulong"),
+            .c_short => comptime Comptime.Folder.Builtin.Type("c_short"),
+            .c_ushort => comptime Comptime.Folder.Builtin.Type("c_ushort"),
+            .c_size => comptime Comptime.Folder.Builtin.Type("c_size"),
+        },
+        .Float => |fl| switch (fl) {
+            .f32 => comptime Comptime.Folder.Builtin.Type("f32"),
+            .f64 => comptime Comptime.Folder.Builtin.Type("f64"),
+        },
+        .String => |s| if (s.type == .Cole) comptime Comptime.Folder.Builtin.Type("[]u8") else 0,
+        .Aggregate => |agg| agg.type,
+        .Array => |arr| arr.type,
+        .Undefined => |t| t,
+        .Type => |t| t,
+        .Function, .Void => 0,
+    };
+}
+
+fn resolveFieldType(self: *const Builder, objType: TypeID, field: StringPtr) TypeID {
+    var cur = objType;
+    while (true) {
+        switch (self.typechecker.typeTable.get(cur)) {
+            .Pointer => |ptr| switch (ptr.size) {
+                .Slice => {
+                    const name = self.getInternedString(field);
+                    if (std.mem.eql(u8, name, "ptr")) return ptr.child;
+                    if (std.mem.eql(u8, name, "len")) return comptime Comptime.Folder.Builtin.Type("c_size");
+                    return 0;
+                },
+                else => cur = ptr.child,
+            },
+            .Struct => |s| {
+                for (s.fields) |f| {
+                    if (f.name == field) return f.valueType;
+                }
+                return 0;
+            },
+            .Union => |u| {
+                for (u.fields) |f| {
+                    if (f.name == field) return f.valueType;
+                }
+                return 0;
+            },
+            else => return 0,
+        }
+    }
+}
+
 pub fn variableDef(
     self: *Builder,
     topLevel: bool,
@@ -161,23 +239,17 @@ pub fn variableDef(
 ) Error!JIR.Ptr {
     const start: u32 = @intCast(self.data.items.len);
     self.data.append(self.allocator, @intFromBool(topLevel)) catch return Error.AllocatorFailure;
-    self.data.append(self.allocator, typeID) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, name) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, @intFromBool(isUndefined)) catch return Error.AllocatorFailure;
     if (!isUndefined) {
         self.data.append(self.allocator, initializer) catch return Error.AllocatorFailure;
     }
 
-    const res = try self.nodes.addOne(self.allocator);
+    const res = try self.addNode(.VariableDef, start, typeID);
 
     if (initExpr) |expr| {
         try self.typechecker.lowerer.addMetadata(res, expr);
     }
-
-    self.nodes.set(res, .{
-        .type = .VariableDef,
-        .value = start,
-    });
     try self.addKeyNode(res);
 
     return res;
@@ -192,7 +264,7 @@ pub fn functionDef(self: *Builder, name: defines.StringPtr, function: JIR.Functi
         catch return Error.AllocatorFailure;
     self.loweredBodies.putNoClobber(self.allocator, self.functions.get(function).scope, {})
         catch return Error.AllocatorFailure;
-    const node = try self.commonBinary(.FunctionDef, name, function);
+    const node = try self.commonBinary(.FunctionDef, name, function, 0);
     try self.typechecker.lowerer.addMetadata(node, self.functions.get(function).expr);
     return self.addKeyNode(node);
 }
@@ -200,7 +272,7 @@ pub fn functionDef(self: *Builder, name: defines.StringPtr, function: JIR.Functi
 pub fn typeDef(self: *Builder, typeID: TypeID) Error!JIR.Ptr {
     const typeInfo = self.typechecker.typeTable.get(typeID);
 
-    const res = try self.commonSingle(.TypeDef, typeID);
+    const res = try self.commonSingle(.TypeDef, 0, typeID);
     try self.addKeyNode(res);
 
     const typeExpr: ?defines.ExpressionPtr = switch (typeInfo) {
@@ -226,18 +298,18 @@ pub fn typeDef(self: *Builder, typeID: TypeID) Error!JIR.Ptr {
 }
 
 pub fn @"return"(self: *Builder, withRet: bool, expr: JIR.Ptr) Error!JIR.Ptr {
-    const res = try self.commonBinary(.Return, @intFromBool(withRet), expr);
+    const res = try self.commonBinary(.Return, @intFromBool(withRet), expr, 0);
     return res;
 }
 
 pub fn assignment(self: *Builder, decl: JIR.Ptr, expr: JIR.Ptr) Error!JIR.Ptr {
-    const res = try self.commonBinary(.Assignment, decl, expr);
+    const res = try self.commonBinary(.Assignment, decl, expr, 0);
     return res;
 }
 
-pub fn jump(self: *Builder, lbl: StringPtr) Error!JIR.Ptr { return self.commonSingle(.Jump, lbl); }
-pub fn cjump(self: *Builder, lbl: StringPtr, cnd: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.JumpIf, lbl, cnd); }
-pub fn exit(self: *Builder) Error!JIR.Ptr { return self.commonSingle(.Exit, 0); }
+pub fn jump(self: *Builder, lbl: StringPtr) Error!JIR.Ptr { return self.commonSingle(.Jump, lbl, 0); }
+pub fn cjump(self: *Builder, lbl: StringPtr, cnd: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.JumpIf, lbl, cnd, 0); }
+pub fn exit(self: *Builder) Error!JIR.Ptr { return self.commonSingle(.Exit, 0, 0); }
 
 pub fn stmtExpr(self: *Builder, expr: JIR.Ptr, stmts: []const JIR.Ptr) Error!JIR.Ptr {
     const start: u32 = @intCast(self.data.items.len);
@@ -245,12 +317,7 @@ pub fn stmtExpr(self: *Builder, expr: JIR.Ptr, stmts: []const JIR.Ptr) Error!JIR
     self.data.append(self.allocator, @intCast(stmts.len)) catch return Error.AllocatorFailure;
     self.data.appendSlice(self.allocator, stmts) catch return Error.AllocatorFailure;
 
-    const res = self.nodes.addOne(self.allocator) catch return Error.AllocatorFailure;
-    self.nodes.set(res, .{
-        .type = .StatementExpr,
-        .value = start,
-    });
-    return res;
+    return self.addNode(.StatementExpr, start, self.nodeTypeOf(expr));
 }
 
 pub fn scope(self: *Builder, name: defines.StringPtr, args: []const JIR.Ptr) Error!JIR.Ptr {
@@ -259,55 +326,44 @@ pub fn scope(self: *Builder, name: defines.StringPtr, args: []const JIR.Ptr) Err
     self.data.append(self.allocator, @intCast(args.len)) catch return Error.AllocatorFailure;
     self.data.appendSlice(self.allocator, args) catch return Error.AllocatorFailure;
 
-    const res = self.nodes.addOne(self.allocator) catch return Error.AllocatorFailure;
-    self.nodes.set(res, .{
-        .type = .Scope,
-        .value = start,
-    });
-    return res;
+    return self.addNode(.Scope, start, 0);
 }
 
 pub fn construct(self: *Builder, typeID: TypeID, args: []const JIR.Ptr) Error!JIR.Ptr {
     const start: u32 = @intCast(self.data.items.len);
-    self.data.append(self.allocator, typeID) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, @intCast(args.len)) catch return Error.AllocatorFailure;
     self.data.appendSlice(self.allocator, args) catch return Error.AllocatorFailure;
 
-    const res = self.nodes.addOne(self.allocator) catch return Error.AllocatorFailure;
-    self.nodes.set(res, .{
-        .type = .Construction,
-        .value = start,
-    });
-    return res;
+    return self.addNode(.Construction, start, typeID);
 }
 
-pub fn identifier(self: *Builder, decl: defines.StringPtr, topLevelAndIsParam: u8, valueType: TypeID) Error!JIR.Ptr { return self.commonTernary(.Identifier, decl, topLevelAndIsParam, valueType); }
-pub fn inlineCode(self: *Builder, code: defines.StringPtr) Error!JIR.Ptr { return self.commonSingle(.Code, code); }
+pub fn identifier(self: *Builder, decl: defines.StringPtr, topLevelAndIsParam: u8, valueType: TypeID) Error!JIR.Ptr { return self.commonBinary(.Identifier, decl, topLevelAndIsParam, valueType); }
+pub fn inlineCode(self: *Builder, code: defines.StringPtr) Error!JIR.Ptr { return self.commonSingle(.Code, code, 0); }
 
-pub fn discard(self: *Builder, expr: JIR.Ptr) Error!JIR.Ptr { return self.commonSingle(.Discard, expr); }
+pub fn discard(self: *Builder, expr: JIR.Ptr) Error!JIR.Ptr { return self.commonSingle(.Discard, expr, self.nodeTypeOf(expr)); }
 
-pub fn reference(self: *Builder, decl: JIR.Ptr) Error!JIR.Ptr { return self.commonSingle(.Reference, decl); }
-pub fn literal(self: *Builder, constant: JIR.Constant.Ptr) Error!JIR.Ptr { return self.commonSingle(.Literal, constant); }
-pub fn add(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Add, lhs, rhs); }
-pub fn sub(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Sub, lhs, rhs); }
-pub fn div(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Div, lhs, rhs); }
-pub fn mul(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Mul, lhs, rhs); }
-pub fn mod(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Mod, lhs, rhs); }
-pub fn lshift(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.LeftShift, lhs, rhs); }
-pub fn rshift(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.RightShift, lhs, rhs); }
-pub fn label(self: *Builder, name: StringPtr) Error!JIR.Ptr { return self.commonSingle(.Label, name); }
-pub fn lesser(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Lesser, lhs, rhs); }
-pub fn lesserEqual(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.LesserEqual, lhs, rhs); }
-pub fn greater(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Greater, lhs, rhs); }
-pub fn greaterEqual(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.GreaterEqual, lhs, rhs); }
-pub fn equal(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Equal, lhs, rhs); }
-pub fn notEqual(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.NotEqual, lhs, rhs); }
-pub fn invert(self: *Builder, expr: JIR.Ptr) Error!JIR.Ptr { return self.commonSingle(.Invert, expr); }
-pub fn xor(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Xor, lhs, rhs); }
-pub fn bitwiseOr(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.BitwiseOr, lhs, rhs); }
-pub fn bitwiseAnd(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.BitwiseAnd, lhs, rhs); }
-pub fn not(self: *Builder, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonSingle(.Not, rhs); }
-pub fn negate(self: *Builder, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonSingle(.Negation, rhs); }
+pub fn reference(self: *Builder, decl: JIR.Ptr) Error!JIR.Ptr { return self.commonSingle(.Reference, decl, 0); }
+pub fn literal(self: *Builder, constant: JIR.Constant.Ptr) Error!JIR.Ptr { return self.commonSingle(.Literal, constant, self.constantType(constant)); }
+pub fn add(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Add, lhs, rhs, self.nodeTypeOf(lhs)); }
+pub fn sub(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Sub, lhs, rhs, self.nodeTypeOf(lhs)); }
+pub fn div(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Div, lhs, rhs, self.nodeTypeOf(lhs)); }
+pub fn mul(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Mul, lhs, rhs, self.nodeTypeOf(lhs)); }
+pub fn mod(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Mod, lhs, rhs, self.nodeTypeOf(lhs)); }
+pub fn lshift(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.LeftShift, lhs, rhs, self.nodeTypeOf(lhs)); }
+pub fn rshift(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.RightShift, lhs, rhs, self.nodeTypeOf(lhs)); }
+pub fn label(self: *Builder, name: StringPtr) Error!JIR.Ptr { return self.commonSingle(.Label, name, 0); }
+pub fn lesser(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Lesser, lhs, rhs, comptime Comptime.Folder.Builtin.Type("bool")); }
+pub fn lesserEqual(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.LesserEqual, lhs, rhs, comptime Comptime.Folder.Builtin.Type("bool")); }
+pub fn greater(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Greater, lhs, rhs, comptime Comptime.Folder.Builtin.Type("bool")); }
+pub fn greaterEqual(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.GreaterEqual, lhs, rhs, comptime Comptime.Folder.Builtin.Type("bool")); }
+pub fn equal(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Equal, lhs, rhs, comptime Comptime.Folder.Builtin.Type("bool")); }
+pub fn notEqual(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.NotEqual, lhs, rhs, comptime Comptime.Folder.Builtin.Type("bool")); }
+pub fn invert(self: *Builder, expr: JIR.Ptr) Error!JIR.Ptr { return self.commonSingle(.Invert, expr, self.nodeTypeOf(expr)); }
+pub fn xor(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.Xor, lhs, rhs, self.nodeTypeOf(lhs)); }
+pub fn bitwiseOr(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.BitwiseOr, lhs, rhs, self.nodeTypeOf(lhs)); }
+pub fn bitwiseAnd(self: *Builder, lhs: JIR.Ptr, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonBinary(.BitwiseAnd, lhs, rhs, self.nodeTypeOf(lhs)); }
+pub fn not(self: *Builder, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonSingle(.Not, rhs, comptime Comptime.Folder.Builtin.Type("bool")); }
+pub fn negate(self: *Builder, rhs: JIR.Ptr) Error!JIR.Ptr { return self.commonSingle(.Negation, rhs, self.nodeTypeOf(rhs)); }
 
 pub fn dot(self: *Builder, object: JIR.Ptr, field: StringPtr, objType: TypeID) Error!JIR.Ptr {
     if (self.typechecker.getFlag(.LValue) or self.nodes.get(object).type == .Identifier) {
@@ -320,7 +376,8 @@ pub fn dot(self: *Builder, object: JIR.Ptr, field: StringPtr, objType: TypeID) E
                 },
                 else => object,
             },
-            field
+            field,
+            self.resolveFieldType(objType, field),
         );
     }
 
@@ -334,7 +391,7 @@ pub fn dot(self: *Builder, object: JIR.Ptr, field: StringPtr, objType: TypeID) E
         else => self.identifier(objName, 0, objType),
     };
 
-    const access = try self.commonTernary(.Dot, objType, objIdent, field);
+    const access = try self.commonTernary(.Dot, objType, objIdent, field, self.resolveFieldType(objType, field));
 
     return switch (self.typechecker.typeTable.get(objType)) {
         .Union => self.stmtExpr(access, &.{objDef}),
@@ -343,7 +400,7 @@ pub fn dot(self: *Builder, object: JIR.Ptr, field: StringPtr, objType: TypeID) E
 }
 
 pub fn dereference(self: *Builder, expr: JIR.Ptr, typeID: TypeID) Error!JIR.Ptr {
-    return self.commonBinary(.Dereference, expr, typeID);
+    return self.commonSingle(.Dereference, expr, typeID);
 }
 
 pub fn grouping(self: *Builder, args: []const JIR.Ptr) Error!JIR.Ptr {
@@ -353,30 +410,19 @@ pub fn grouping(self: *Builder, args: []const JIR.Ptr) Error!JIR.Ptr {
     self.data.append(self.allocator, @intCast(args.len)) catch return Error.AllocatorFailure;
     self.data.appendSlice(self.allocator, args) catch return Error.AllocatorFailure;
 
-    const res = self.nodes.addOne(self.allocator) catch return Error.AllocatorFailure;
-    self.nodes.set(res, .{
-        .type = .Grouping,
-        .value = start,
-    });
-    return res;
+    return self.addNode(.Grouping, start, if (args.len > 0) self.nodeTypeOf(args[0]) else 0);
 }
 
-pub fn ternary(self: *Builder, cnd: JIR.Ptr, then: JIR.Ptr, otherwise: JIR.Ptr) Error!JIR.Ptr { return self.commonTernary(.Ternary, cnd, then, otherwise); }
+pub fn ternary(self: *Builder, cnd: JIR.Ptr, then: JIR.Ptr, otherwise: JIR.Ptr) Error!JIR.Ptr { return self.commonTernary(.Ternary, cnd, then, otherwise, self.nodeTypeOf(then)); }
 
 pub fn call(self: *Builder, returnType: TypeID, stmt: bool, expr: JIR.Ptr, args: []const JIR.Ptr) Error!JIR.Ptr {
     const start: u32 = @intCast(self.data.items.len);
-    self.data.append(self.allocator, returnType) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, @intFromBool(stmt)) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, expr) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, @intCast(args.len)) catch return Error.AllocatorFailure;
     self.data.appendSlice(self.allocator, args) catch return Error.AllocatorFailure;
 
-    const res = self.nodes.addOne(self.allocator) catch return Error.AllocatorFailure;
-    self.nodes.set(res, .{
-        .type = .Call,
-        .value = start,
-    });
-    return res;
+    return self.addNode(.Call, start, returnType);
 }
 
 fn commonTernary(
@@ -385,47 +431,35 @@ fn commonTernary(
     first: JIR.Ptr,
     second: JIR.Ptr,
     third: JIR.Ptr,
+    typeID: TypeID,
 ) Error!JIR.Ptr {
     const start: u32 = @intCast(self.data.items.len);
     self.data.append(self.allocator, first) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, second) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, third) catch return Error.AllocatorFailure;
 
-    const res = self.nodes.addOne(self.allocator) catch return Error.AllocatorFailure;
-    self.nodes.set(res, .{
-        .type = nodeType,
-        .value = start,
-    });
-    return res;
+    return self.addNode(nodeType, start, typeID);
 }
 
 fn commonSingle(
     self: *Builder,
     comptime nodeType: JIR.Node.Type,
     expr: JIR.Ptr,
+    typeID: TypeID,
 ) Error!JIR.Ptr {
-    const res = self.nodes.addOne(self.allocator) catch return Error.AllocatorFailure;
-    self.nodes.set(res, .{
-        .type = nodeType,
-        .value = expr,
-    });
-    return res;
+    return self.addNode(nodeType, expr, typeID);
 }
 
 fn commonBinary(
     self: *Builder,
     comptime nodeType: JIR.Node.Type,
     lhs: JIR.Ptr,
-    rhs: JIR.Ptr
+    rhs: JIR.Ptr,
+    typeID: TypeID,
 ) Error!JIR.Ptr {
     const start: u32 = @intCast(self.data.items.len);
     self.data.append(self.allocator, lhs) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, rhs) catch return Error.AllocatorFailure;
 
-    const res = self.nodes.addOne(self.allocator) catch return Error.AllocatorFailure;
-    self.nodes.set(res, .{
-        .type = nodeType,
-        .value = start,
-    });
-    return res;
+    return self.addNode(nodeType, start, typeID);
 }

@@ -1,57 +1,5 @@
-const std = @import("std");
-const common = @import("../core/common.zig");
-const JIR = @import("c/jir.zig");
-
-const Error = common.CompilerError;
-const Settings = common.CompilerSettings;
-const Allocator = std.mem.Allocator;
-const Dir = std.Io.Dir;
-
+pub const JIR = @import("c/jir.zig");
 pub const QBE = @import("qbe/backend.zig");
-
-pub const BackendStatus = enum(u32) {
-    Pass,
-    Handled,
-    Err,
-};
-
-pub const JirNodeInfo = extern struct {
-    type: u32,
-    value: u32,
-};
-
-pub const JirFunctionInfo = extern struct {
-    name: u32,
-    signature: u32,
-    argsPtr: [*]const u32,
-    argsLen: usize,
-    body: u32,
-    source: u32,
-    scope: u32,
-    expr: u32,
-};
-
-pub const JirConstantKind = enum(u32) {
-    Integer,
-    String,
-    Float,
-    Aggregate,
-    Array,
-    Undefined,
-    Function,
-    Type,
-    Void,
-};
-
-pub const JirConstantInfo = extern struct {
-    kind: u32,
-    subKind: u32,
-    u64Val: u64,
-    strPtr: u32,
-    typeId: u32,
-    rangeStart: u32,
-    rangeEnd: u32,
-};
 
 pub const BackendHost = extern struct {
     ctx: *anyopaque,
@@ -61,279 +9,71 @@ pub const BackendHost = extern struct {
     backend: Settings.ExternSlice(u8),
     target: u32,
     isDebug: bool,
+
     nodeCount: u32,
     keyNodeCount: u32,
     dataCount: u32,
     stringCount: u32,
     functionCount: u32,
     constantCount: u32,
-    getNode: *const fn (*anyopaque, u32, *JirNodeInfo) callconv(.c) bool,
+    typeCount: u32,
+    topLevelAsmCount: u32,
+
+    getNode: *const fn (*anyopaque, u32, *JIR.Node) callconv(.c) bool,
+    getNodeType: *const fn (*anyopaque, u32, *u32) callconv(.c) bool,
     getKeyNode: *const fn (*anyopaque, u32, *u32) callconv(.c) bool,
     getData: *const fn (*anyopaque, u32, *u32) callconv(.c) bool,
     getString: *const fn (*anyopaque, u32) callconv(.c) Settings.ExternSlice(u8),
     getFunction: *const fn (*anyopaque, u32, *JirFunctionInfo) callconv(.c) bool,
     getConstant: *const fn (*anyopaque, u32, *JirConstantInfo) callconv(.c) bool,
+    getTopLevelAsm: *const fn (*anyopaque, u32, *u32) callconv(.c) bool,
+    hasMetadata: *const fn (*anyopaque, u32, Settings.ExternSlice(u8)) callconv(.c) bool,
+
+    getType: *const fn (*anyopaque, u32, *JirTypeInfo) callconv(.c) bool,
+    getField: *const fn (*anyopaque, u32, u32, *JirFieldInfo) callconv(.c) bool,
+    getEnumField: *const fn (*anyopaque, u32, u32, *JirEnumFieldInfo) callconv(.c) bool,
+    getFunctionArgType: *const fn (*anyopaque, u32, u32, *u32) callconv(.c) bool,
+
     openOutput: *const fn (*anyopaque, Settings.ExternSlice(u8)) callconv(.c) bool,
     writeOutput: *const fn (*anyopaque, Settings.ExternSlice(u8)) callconv(.c) bool,
     closeOutput: *const fn (*anyopaque, *Settings.ExternSlice(u8)) callconv(.c) bool,
     report: *const fn (*anyopaque, Settings.ExternSlice(u8)) callconv(.c) void,
 };
 
-const HostState = struct {
-    ir: *const JIR.Base,
-    outDir: Dir,
-    allocator: Allocator,
-    context: *common.CompilerContext,
-    activeFile: ?std.Io.File = null,
-    activeName: ?[]const u8 = null,
-    activeOffset: u64 = 0,
+pub const BackendHost = struct {
+    ctx: *anyopaque,
+    allocator: *const Settings.HostAllocator,
+    strings: Settings.ExternSlice(Settings.ExternSlice(const u8)),
+    _typeName: *const fn (*anyopaque, u32) Settings.ExternSlice(const u8),
+    constants: Constant.List,
+    functions: Function.List,
+    nodes: Node.List.Slice,
+    nodeTypes: []const TypeID,
+    metadata: Builder.MetadataMap,
+    typeToJirMap: collections.HashMap(TypeID, Ptr),
+    topLevelAsms: std.ArrayList(defines.StringPtr).Slice,
+    keyNodes: []const Ptr,
+    data: []const u32,
+    allocator: Allocator = undefined,
+    context: *const Context,
+    indent: u32 = 0,
 };
 
-const HostCallbacks = struct {
-    fn fromCtx(ctx: *anyopaque) *HostState {
-        return @ptrCast(@alignCast(ctx));
-    }
-
-    fn getNode(ctx: *anyopaque, idx: u32, out: *JirNodeInfo) callconv(.c) bool {
-        const state = fromCtx(ctx);
-        if (idx >= state.ir.nodes.len) return false;
-        const node = state.ir.nodes.get(idx);
-        out.* = .{
-            .type = @intFromEnum(node.type),
-            .value = node.value,
-        };
-        return true;
-    }
-
-    fn getKeyNode(ctx: *anyopaque, idx: u32, out: *u32) callconv(.c) bool {
-        const state = fromCtx(ctx);
-        if (idx >= state.ir.keyNodes.len) return false;
-        out.* = state.ir.keyNodes[idx];
-        return true;
-    }
-
-    fn getData(ctx: *anyopaque, idx: u32, out: *u32) callconv(.c) bool {
-        const state = fromCtx(ctx);
-        if (idx >= state.ir.data.len) return false;
-        out.* = state.ir.data[idx];
-        return true;
-    }
-
-    fn getString(ctx: *anyopaque, idx: u32) callconv(.c) Settings.ExternSlice(u8) {
-        const state = fromCtx(ctx);
-        if (idx >= state.ir.strings.len) return Settings.ExternSlice(u8).from("");
-        return Settings.ExternSlice(u8).from(state.ir.strings[idx]);
-    }
-
-    fn getFunction(ctx: *anyopaque, idx: u32, out: *JirFunctionInfo) callconv(.c) bool {
-        const state = fromCtx(ctx);
-        if (idx >= state.ir.functions.len) return false;
-        const func = state.ir.functions.get(idx);
-        out.* = .{
-            .name = func.name,
-            .signature = func.signature,
-            .argsPtr = func.args.ptr,
-            .argsLen = func.args.len,
-            .body = func.body,
-            .source = func.source,
-            .scope = func.scope,
-            .expr = func.expr,
-        };
-        return true;
-    }
-
-    fn getConstant(ctx: *anyopaque, idx: u32, out: *JirConstantInfo) callconv(.c) bool {
-        const state = fromCtx(ctx);
-        if (idx >= state.ir.constants.len) return false;
-        const c = state.ir.constants.get(idx);
-        out.* = switch (c) {
-            .Integer => |iv| .{
-                .kind = @intFromEnum(JirConstantKind.Integer),
-                .subKind = @intFromEnum(iv),
-                .u64Val = switch (iv) {
-                    .i32 => |v| @as(u64, @bitCast(@as(i64, v))),
-                    .u32 => |v| v,
-                    .i8 => |v| @as(u64, @bitCast(@as(i64, v))),
-                    .u8 => |v| v,
-                    .c_int => |v| @as(u64, @bitCast(@as(i64, v))),
-                    .c_uint => |v| v,
-                    .c_char => |v| @as(u64, @bitCast(@as(i64, v))),
-                    .c_uchar => |v| v,
-                    .c_long => |v| @as(u64, @bitCast(@as(i64, v))),
-                    .c_ulong => |v| v,
-                    .c_short => |v| @as(u64, @bitCast(@as(i64, v))),
-                    .c_ushort => |v| v,
-                    .c_size => |v| v,
-                },
-                .strPtr = 0,
-                .typeId = 0,
-                .rangeStart = 0,
-                .rangeEnd = 0,
-            },
-            .String => |s| .{
-                .kind = @intFromEnum(JirConstantKind.String),
-                .subKind = @intFromEnum(s.type),
-                .u64Val = 0,
-                .strPtr = s.str,
-                .typeId = 0,
-                .rangeStart = 0,
-                .rangeEnd = 0,
-            },
-            .Float => |f| .{
-                .kind = @intFromEnum(JirConstantKind.Float),
-                .subKind = @intFromEnum(f),
-                .u64Val = switch (f) {
-                    .f32 => |v| @as(u32, @bitCast(v)),
-                    .f64 => |v| @bitCast(v),
-                },
-                .strPtr = 0,
-                .typeId = 0,
-                .rangeStart = 0,
-                .rangeEnd = 0,
-            },
-            .Aggregate => |agg| .{
-                .kind = @intFromEnum(JirConstantKind.Aggregate),
-                .subKind = 0,
-                .u64Val = 0,
-                .strPtr = 0,
-                .typeId = agg.type,
-                .rangeStart = agg.data.start,
-                .rangeEnd = agg.data.end,
-            },
-            .Array => |arr| .{
-                .kind = @intFromEnum(JirConstantKind.Array),
-                .subKind = 0,
-                .u64Val = 0,
-                .strPtr = 0,
-                .typeId = arr.type,
-                .rangeStart = arr.data.start,
-                .rangeEnd = arr.data.end,
-            },
-            .Undefined => |t| .{
-                .kind = @intFromEnum(JirConstantKind.Undefined),
-                .subKind = 0,
-                .u64Val = 0,
-                .strPtr = 0,
-                .typeId = t,
-                .rangeStart = 0,
-                .rangeEnd = 0,
-            },
-            .Function => |name| .{
-                .kind = @intFromEnum(JirConstantKind.Function),
-                .subKind = 0,
-                .u64Val = 0,
-                .strPtr = name,
-                .typeId = 0,
-                .rangeStart = 0,
-                .rangeEnd = 0,
-            },
-            .Type => |t| .{
-                .kind = @intFromEnum(JirConstantKind.Type),
-                .subKind = 0,
-                .u64Val = 0,
-                .strPtr = 0,
-                .typeId = t,
-                .rangeStart = 0,
-                .rangeEnd = 0,
-            },
-            .Void => .{
-                .kind = @intFromEnum(JirConstantKind.Void),
-                .subKind = 0,
-                .u64Val = 0,
-                .strPtr = 0,
-                .typeId = 0,
-                .rangeStart = 0,
-                .rangeEnd = 0,
-            },
-        };
-        return true;
-    }
-
-    fn openOutput(ctx: *anyopaque, name: Settings.ExternSlice(u8)) callconv(.c) bool {
-        const state = fromCtx(ctx);
-        if (state.activeFile) |*f| {
-            f.close(state.context.io);
-            state.activeFile = null;
-        }
-        const rel = name.toSlice();
-        const duped = state.allocator.dupe(u8, rel) catch return false;
-        const file = state.outDir.createFile(state.context.io, duped, .{}) catch return false;
-        state.activeFile = file;
-        state.activeName = duped;
-        state.activeOffset = 0;
-        return true;
-    }
-
-    fn writeOutput(ctx: *anyopaque, chunk: Settings.ExternSlice(u8)) callconv(.c) bool {
-        const state = fromCtx(ctx);
-        const file = state.activeFile orelse return false;
-        const data = chunk.toSlice();
-        file.writePositionalAll(state.context.io, data, state.activeOffset) catch return false;
-        state.activeOffset += data.len;
-        return true;
-    }
-
-    fn closeOutput(ctx: *anyopaque, outPath: *Settings.ExternSlice(u8)) callconv(.c) bool {
-        const state = fromCtx(ctx);
-        const file = state.activeFile orelse return false;
-        const rel = state.activeName orelse return false;
-        file.close(state.context.io);
-        state.activeFile = null;
-        state.activeName = null;
-        state.activeOffset = 0;
-        const abs = state.outDir.realPathFileAlloc(state.context.io, rel, state.allocator) catch return false;
-        outPath.* = Settings.ExternSlice(u8).from(abs);
-        return true;
-    }
-
-    fn report(_: *anyopaque, msg: Settings.ExternSlice(u8)) callconv(.c) void {
-        common.log.err("BACKEND: {s}", .{msg.toSlice()});
-    }
+pub const LexerHost = extern struct {
+    ctx: *anyopaque,
+    allocator: *const Settings.HostAllocator,
+    source: Settings.ExternSlice(u8),
+    fileName: Settings.ExternSlice(u8),
+    ch: u8,
+    start: defines.Offset,
+    current: defines.Offset,
+    end: defines.Offset,
+    isAtEnd: *const fn (*anyopaque) callconv(.c) bool,
+    peek: *const fn (*anyopaque) callconv(.c) u8,
+    advance: *const fn (*anyopaque) callconv(.c) u8,
+    match: *const fn (*anyopaque, u8) callconv(.c) bool,
+    skipWhitespace: *const fn (*anyopaque) callconv(.c) void,
+    getCurrent: *const fn (*anyopaque) callconv(.c) defines.Offset,
+    addToken: *const fn (*anyopaque, u8, defines.Offset, defines.Offset) callconv(.c) bool,
+    report: *const fn (*anyopaque, Settings.ExternSlice(u8), defines.Offset, defines.Offset) callconv(.c) void,
 };
-
-pub fn runPlugin(ir: JIR.Base, outDir: Dir, allocator: Allocator, context: *common.CompilerContext) Error!?[:0]const u8 {
-    var state = HostState{
-        .ir = &ir,
-        .outDir = outDir,
-        .allocator = allocator,
-        .context = context,
-    };
-    var alc = allocator;
-    const hostAlloc = Settings.HostAllocator.init(&alc);
-    var host = BackendHost{
-        .ctx = &state,
-        .allocator = &hostAlloc,
-        .outputFile = Settings.ExternSlice(u8).from(context.settings.outputFile),
-        .workingDir = Settings.ExternSlice(u8).from(context.settings.workingDir),
-        .backend = context.settings.buildInfo.backend,
-        .target = @intFromEnum(context.settings.buildInfo.target),
-        .isDebug = context.settings.buildInfo.isDebug,
-        .nodeCount = @intCast(ir.nodes.len),
-        .keyNodeCount = @intCast(ir.keyNodes.len),
-        .dataCount = @intCast(ir.data.len),
-        .stringCount = @intCast(ir.strings.len),
-        .functionCount = @intCast(ir.functions.len),
-        .constantCount = @intCast(ir.constants.len),
-        .getNode = HostCallbacks.getNode,
-        .getKeyNode = HostCallbacks.getKeyNode,
-        .getData = HostCallbacks.getData,
-        .getString = HostCallbacks.getString,
-        .getFunction = HostCallbacks.getFunction,
-        .getConstant = HostCallbacks.getConstant,
-        .openOutput = HostCallbacks.openOutput,
-        .writeOutput = HostCallbacks.writeOutput,
-        .closeOutput = HostCallbacks.closeOutput,
-        .report = HostCallbacks.report,
-    };
-    defer if (state.activeFile) |*f| f.close(context.io);
-    var outPath = Settings.ExternSlice(u8).from("");
-    return switch (context.callbacks.backendPlugin(&host, &outPath)) {
-        .Pass => null,
-        .Handled => blk: {
-            const slice = outPath.toSlice();
-            const z = allocator.dupeSentinel(u8, slice, 0) catch return Error.AllocatorFailure;
-            break :blk z;
-        },
-        .Err => Error.BackendError,
-    };
-}

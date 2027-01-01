@@ -13,35 +13,32 @@ import thirdparty::raylib as rl;
 let Allocator = std::memory::allocator::Allocator;
 
 let Player = struct {
-    x    : mut float,
-    y    : mut float,
-    w    : float,
-    h    : float,
+    x    : mut f32,
+    y    : mut f32,
+    w    : f32,
+    h    : f32,
     score: mut u32,
 };
 
 let Ball = struct {
-    x: mut float,
-    y: mut float,
-    bx: mut float,
-    by: mut float,
-    r: float,
+    x: mut f32,
+    y: mut f32,
+    bx: mut f32,
+    by: mut f32,
+    r: f32,
 }; 
 
 let main = fn (args: [][]u8) -> i32 {
-    Console::log("Starting game...");
-
     let _ini: mut any = INI::loadFile(C::Allocator, "demo/raylib/settings.ini");
     if _ini.tag != @Ok {
-        Console::error("Failed to load settings.");
         return 1;
     }
     let ini: mut any = _ini.Ok;
 
     let iniWatcher: mut any = FW::createWatcher("demo/raylib/settings.ini");
 
-    let WIDTH : mut float = getSettingOrelse(ini.&, "window", "width", 640);
-    let HEIGHT: mut float = getSettingOrelse(ini.&, "window", "height", 480);
+    let WIDTH : mut f32 = getSettingOrelse(ini.&, "window", "width", 640);
+    let HEIGHT: mut f32 = getSettingOrelse(ini.&, "window", "height", 480);
 
     let player: mut Player = (20, 100, 20, 70, 0);
     let cpu: mut Player = (cast(WIDTH-35), 100, 20, 70, 0);
@@ -90,8 +87,8 @@ let main = fn (args: [][]u8) -> i32 {
             ball.by = -Math::abs(ball.by);
         }
 
-        let vx: float = Math::sign(ball.bx) * cast(getSettingOrelse(ini.&, "ball", "velocity_x", 5));
-        let vy: float = Math::sign(ball.by) * cast(getSettingOrelse(ini.&, "ball", "velocity_y", 5));
+        let vx: f32 = Math::sign(ball.bx) * cast(getSettingOrelse(ini.&, "ball", "velocity_x", 5));
+        let vy: f32 = Math::sign(ball.by) * cast(getSettingOrelse(ini.&, "ball", "velocity_y", 5));
 
         ball.x = ball.x + vx;
         ball.y = ball.y + vy;
@@ -100,13 +97,13 @@ let main = fn (args: [][]u8) -> i32 {
             calculateLandingPosition((cpu.x - ball.r, HEIGHT - 10.0), (ball.x, ball.y - 5.0), (vx, vy)) + 5.0
             else HEIGHT / 2.0;
 
-        let cpuSpeed: float = cast(getSettingOrelse(ini.&, "cpu", "speed", 5));
+        let cpuSpeed: f32 = cast(getSettingOrelse(ini.&, "cpu", "speed", 5));
         let delta = landingPos - cpu.h / 2.0 - cpu.y;
-        let step = Math::max(float)(Math::min(float)(delta, cpuSpeed), -cpuSpeed);
-        cpu.y = Math::max(float)(Math::min(float)(cpu.y + step, HEIGHT - cpu.h), 0.0);
+        let step = Math::max(f32)(Math::min(f32)(delta, cpuSpeed), -cpuSpeed);
+        cpu.y = Math::max(f32)(Math::min(f32)(cpu.y + step, HEIGHT - cpu.h), 0.0);
 
-        let pSpeed: float = cast(getSettingOrelse(ini.&, "player", "speed", 4));
-        player.y = Math::max(float)(Math::min(float)(player.y + direction * pSpeed, HEIGHT - player.h), 0.0);
+        let pSpeed: f32 = cast(getSettingOrelse(ini.&, "player", "speed", 4));
+        player.y = Math::max(f32)(Math::min(f32)(player.y + direction * pSpeed, HEIGHT - player.h), 0.0);
 
         let pscore = switch String::toStrSentinel(u32)(player.score, 0, C::Allocator) {
             @Some -> |s| s,
@@ -164,24 +161,24 @@ let getSettingOrelse = fn (ini: *INI::INI, section: []u8, value: []u8, orelse: u
     return orelse;
 };
 
-let calculateLandingPosition = fn (size: rl::Vector2, pos: rl::Vector2, vel: rl::Vector2) -> float {
+let calculateLandingPosition = fn (size: rl::Vector2, pos: rl::Vector2, vel: rl::Vector2) -> f32 {
     let t      = (size.x - pos.x) / vel.x;
     let y      = pos.y + vel.y * t;
     let period = 2.0 * size.y;
 
-    let m = Math::mod(float)(Math::mod(float)(y, period) + period, period);
+    let m = Math::mod(f32)(Math::mod(f32)(y, period) + period, period);
 
     return if (m > size.y) period - m else m;
 };
 
 let checkCollision = fn (
-    x1: float,
-    x2: float,
-    y1: float,
-    y2: float,
-    w1: float,
-    h1: float,
-    r : float,
+    x1: f32,
+    x2: f32,
+    y1: f32,
+    y2: f32,
+    w1: f32,
+    h1: f32,
+    r : f32,
 ) -> bool {
     return
         (x1 <= x2 + r and y1 <= y2 + r)

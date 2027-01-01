@@ -41,7 +41,7 @@ pub const TokenType = enum(u8) {
     EOF,
 };
 
-pub const Position = struct {
+pub const Position = extern struct {
     line: defines.Offset,
     column: defines.Offset,
 };
