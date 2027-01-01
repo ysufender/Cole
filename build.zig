@@ -65,8 +65,8 @@ const Config = enum {
 
 const version = std.SemanticVersion{
     .major = 0,
-    .minor = 5,
-    .patch = 1,
+    .minor = 6,
+    .patch = 0,
 };
 
 var config: struct {
