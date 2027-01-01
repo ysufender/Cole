@@ -141,6 +141,7 @@ constants: Constant.List,
 nodes: Node.List.Slice,
 keyNodes: std.ArrayList(JAIR.Ptr).Slice,
 data: std.ArrayList(u32).Slice,
+externs: std.StringHashMapUnmanaged(void),
 indent: u32 = 0,
 temp: u32 = 0,
 terminated: bool = false,
@@ -286,7 +287,7 @@ pub fn codegen(self: *JAIR, context: *Context, qbeOut: *std.Io.Dir, allocator: s
                     }
 
                     try self.write(true, out, "{s}b 0 }}\n", .{if (self.strings[c].len == 0) " " else ", "});
-                    try self.write(true, out, "data $__const{d} = {{ l $__str{d}, w {d}, z 4 }}\n", .{
+                    try self.write(true, out, "data $__const{d} = {{ l $__str{d}, l {d} }}\n", .{
                         cptr,
                         cptr,
                         self.strings[c].len,
@@ -378,8 +379,9 @@ fn constant(self: *JAIR, out: *Writer, bare: bool, constPtr: Constant.Ptr) Error
             });
         },
         .Function => |f| {
-            try self.write(false, out, "l {s}${s}", .{
+            try self.write(false, out, "l {s}{s}${s}", .{
                 if (bare) "" else "copy ",
+                if (bare) "" else self.externPrefix(self.strings[f]),
                 self.strings[f],
             });
         },
@@ -962,8 +964,9 @@ fn identifier(self: *JAIR, out: *Writer, node: *const Node) Error!u32 {
     const res = self.allocTmp();
 
     if (topLevel) {
-        try self.write(true, out, "%__tmp{d} =l copy ${s}\n", .{
+        try self.write(true, out, "%__tmp{d} =l copy {s}${s}\n", .{
             res,
+            self.externPrefix(name),
             name,
         });
 
@@ -1194,6 +1197,10 @@ fn signed(self: *const JAIR, id: TypeID) ?bool {
     };
 }
 
+fn externPrefix(self: *const JAIR, name: []const u8) []const u8 {
+    return if (self.externs.contains(name)) "extern " else "";
+}
+
 fn allocTmp(self: *JAIR) u32 {
     defer self.temp += 1;
     return self.temp;
@@ -1390,7 +1397,7 @@ fn dataItems(self: *JAIR, out: *Writer, em: *DataEmitter, ptr: Constant.Ptr) Err
                 break :blk 8;
             },
             .Cole => |str| blk: {
-                try self.write(false, out, "l $__str{d}, w {d}, z 4", .{
+                try self.write(false, out, "l $__str{d}, l {d}", .{
                     ptr,
                     self.strings[str].len,
                 });

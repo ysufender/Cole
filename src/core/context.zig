@@ -1,10 +1,11 @@
 const std = @import("std");
 const defines = @import("defines.zig");
 const collections = @import("../util/collections.zig");
-const cli = @import("cli.zig");
 const Log = @import("log.zig");
+const prelude = @import("prelude.zig");
 
-const Error = @import("common.zig").CompilerError;
+const common = @import("common.zig");
+const Error = common.CompilerError;
 const Lexer = @import("../lexer/lexer.zig");
 const CompilerSettings = @import("settings.zig");
 const Parser = @import("../parser/parser.zig");
@@ -70,25 +71,97 @@ io: std.Io,
 
 counts: Counts,
 
+callbacks: prelude.Callbacks = .default,
+
 settings: CompilerSettings,
 log: Log = undefined,
 
-pub fn init(baseAllocator: std.mem.Allocator, mainInit: std.process.Init) Error!Context {
+pub fn init(baseAllocator: std.mem.Allocator, mainInit: std.process.Init, callbacks: prelude.Callbacks) Error!Context {
     var arena = std.heap.ArenaAllocator.init(baseAllocator);
     errdefer arena.deinit();
 
     const allocator = arena.allocator();
 
-    const settings = cli.parseCLI(allocator, mainInit.minimal.args, mainInit.io) catch |err| {
-        if (err != error.Terminate) {
-            Log.err("Couldn't parse CLI input.", .{});
+    const HostCtx = struct {
+        io: std.Io,
+        allocator: std.mem.Allocator,
+
+        fn resolvePath(rawCtx: ?*anyopaque, path: CompilerSettings.ExternSlice(u8), out: *CompilerSettings.ExternSlice(u8)) callconv(.c) bool {
+            const self: *@This() = @ptrCast(@alignCast(rawCtx orelse return false));
+            const resolved = std.Io.Dir.cwd().realPathFileAlloc(self.io, path.toSlice(), self.allocator) catch return false;
+            out.* = CompilerSettings.ExternSlice(u8).from(resolved);
+            return true;
         }
-        return err;
+
+        fn setWorkingDir(rawCtx: ?*anyopaque, path: CompilerSettings.ExternSlice(u8)) callconv(.c) bool {
+            const self: *@This() = @ptrCast(@alignCast(rawCtx orelse return false));
+            std.process.setCurrentPath(self.io, path.toSlice()) catch return false;
+            return true;
+        }
     };
-    // settings.print(allocator);
+
+    var cliAllocator = allocator;
+    var hostAlloc = CompilerSettings.HostAllocator.init(&cliAllocator);
+    var hostCtx = HostCtx{ .io = mainInit.io, .allocator = cliAllocator };
+
+    var rawArgs = std.ArrayList(CompilerSettings.ExternSlice(u8)).empty;
+    var argsIt = mainInit.minimal.args.iterateAllocator(cliAllocator) catch return Error.AllocatorFailure;
+    _ = argsIt.skip();
+    while (argsIt.next()) |arg| {
+        rawArgs.append(cliAllocator, CompilerSettings.ExternSlice(u8).from(arg)) catch return Error.AllocatorFailure;
+    }
+
+    const cwd = std.Io.Dir.cwd().realPathFileAlloc(mainInit.io, ".", cliAllocator) catch return Error.AllocatorFailure;
+    const exeDir = std.process.executableDirPathAlloc(mainInit.io, cliAllocator) catch return Error.IOError;
+
+    const host = CompilerSettings.CliHost{
+        .ctx = @ptrCast(&hostCtx),
+        .allocator = &hostAlloc,
+        .cwd = CompilerSettings.ExternSlice(u8).from(cwd),
+        .exeDir = CompilerSettings.ExternSlice(u8).from(exeDir),
+        .version = CompilerSettings.ExternSlice(u8).from(common.COLE_VERSION),
+        .isDebug = common.debug.isDebug,
+        .resolvePath = HostCtx.resolvePath,
+        .setWorkingDir = HostCtx.setWorkingDir,
+    };
+
+    var cliResult: CompilerSettings.CliResult = undefined;
+    callbacks.parseCLI(&host, CompilerSettings.ExternSlice(CompilerSettings.ExternSlice(u8)).from(rawArgs.items), &cliResult);
+    const settings = switch (cliResult.status) {
+        .Ok => try cliResult.settings.toInternal(cliAllocator),
+        .Terminate => return Error.Terminate,
+        .Err => {
+            Log.err("Couldn't parse CLI input.", .{});
+            return Error.UnknownFlag;
+        },
+    };
 
     var resolved = ResolveMap.empty;
     resolved.ensureTotalCapacity(allocator, 512) catch return error.AllocatorFailure;
+
+    return .{
+        .filenameMap = FileNameMap.initCapacity(allocator, 512) catch return error.AllocatorFailure,
+        .moduleNameMap = ModuleNameMap.initCapacity(allocator, 512) catch return error.AllocatorFailure,
+        .fileMap = FileMap.initCapacity(allocator, 512) catch return error.AllocatorFailure,
+        .tokenMap = TokenMap.initCapacity(allocator, 512) catch return error.AllocatorFailure,
+        .astMap = ASTMap.initCapacity(allocator, 512) catch return error.AllocatorFailure,
+        .arena = arena,
+        .io = mainInit.io,
+        .resolved = resolved,
+        .settings = settings,
+        .callbacks = callbacks,
+        .counts = .{},
+    };
+}
+
+pub fn initSettings(baseAllocator: std.mem.Allocator, mainInit: std.process.Init, settings: CompilerSettings) Error!Context {
+    var arena = std.heap.ArenaAllocator.init(baseAllocator);
+    errdefer arena.deinit();
+
+    const allocator = arena.allocator();
+
+    var resolved = ResolveMap.empty;
+    resolved.ensureTotalCapacity(allocator, 128) catch return error.AllocatorFailure;
 
     return .{
         .filenameMap = FileNameMap.initCapacity(allocator, 512) catch return error.AllocatorFailure,
@@ -109,7 +182,10 @@ pub fn deinit(self: *Context) void {
 }
 
 pub fn openRead(self: *Context, file: []const u8) Error!defines.FilePtr {
-    const path = try self.realpath(file);
+    const path = self.realpath(file) catch {
+        Log.err("Couldn't open source file '{s}'.", .{file});
+        return error.IOError;
+    };
 
     if (self.resolved.get(path)) |id| {
         return id;
@@ -191,6 +267,31 @@ pub fn registerTokens(self: *Context, tokens: Lexer.TokenList.Slice) Error!defin
 pub fn getTokens(self: *const Context, tokens: defines.TokenListPtr) *const Lexer.TokenList.Slice {
     assert(tokens < self.tokenMap.items.len);
     return &self.tokenMap.items[tokens];
+}
+
+pub fn appendSyntheticToken(self: *Context, file: defines.FilePtr, tokens: defines.TokenListPtr, tokenType: Lexer.TokenType, text: []const u8) Error!defines.TokenPtr {
+    assert(file < self.fileMap.items.len);
+    assert(tokens < self.tokenMap.items.len);
+    const oldSrc = self.fileMap.items[file];
+    const start: defines.Offset = @intCast(oldSrc.len + 1);
+    const newSrc = self.arena.allocator().alloc(u8, oldSrc.len + 1 + text.len) catch return error.AllocatorFailure;
+    @memcpy(newSrc[0..oldSrc.len], oldSrc);
+    newSrc[oldSrc.len] = '\n';
+    @memcpy(newSrc[start..], text);
+    self.fileMap.items[file] = newSrc;
+
+    const old = self.tokenMap.items[tokens];
+    var list = Lexer.TokenList{
+        .inner = old.inner,
+        .len = old.len,
+    };
+    try list.append(self.arena.allocator(), .{
+        .type = tokenType,
+        .start = start,
+        .end = @intCast(start + text.len),
+    });
+    self.tokenMap.items[tokens] = list.slice();
+    return @intCast(self.tokenMap.items[tokens].len - 1);
 }
 
 pub fn registerAST(self: *Context, ast: Parser.AST) Error!defines.ASTPtr {

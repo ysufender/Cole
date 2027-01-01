@@ -1,0 +1,71 @@
+import builtin;
+
+import std::meta;
+
+pub let Closure = fn (CaptureTypes: type, ParamTypes: type, ReturnType: type) -> type {
+    switch typeInfo(ParamTypes) {
+        @Struct -> |str| if (!str.isTuple) {
+            compileError("Expected a type tuple as Closure parameter list.");
+        } else { }
+        else -> compileError("Expected a type tuple as Closure parameter list.");
+    }
+
+    switch typeInfo(CaptureTypes) {
+        @Struct -> |str| if (!str.isTuple) {
+            compileError("Expected a type tuple as Closure capture list.");
+        } else { }
+        else -> compileError("Expected a type tuple as Closure capture list.");
+    }
+
+    let CaptureTypesInfo = typeInfo(CaptureTypes).Struct;
+    let ParamTypesInfo = typeInfo(ParamTypes).Struct;
+
+    if CaptureTypesInfo.fields.len == 0 {
+        return struct {
+            let Self = this();
+
+            func:
+                if (ParamTypesInfo.fields.len == 0) *fn () -> ReturnType
+                else *fn (ParamTypes) -> ReturnType,
+
+            pub let call =
+                if (ParamTypesInfo.fields.len == 0) fn (self: Self) -> ReturnType { return self.func(); }
+                else fn (self: this(), params: ParamTypes) -> ReturnType {return self.func(params);};
+        };
+    }
+
+    let captureFields: [CaptureTypesInfo.fields.len]mut builtin::FieldInfo = default;
+
+    for 0..captureFields.len, |idx| {
+        let rfield = CaptureTypesInfo.fields[idx];
+
+        captureFields[idx] = (
+            true,
+            rfield.name,
+            std::meta::makePointer(rfield.valueType, false),
+            false,
+            (@None, ()),
+        );
+    }
+
+    let CaptureTypesPointered = newType((@Struct, (
+        false,
+        "CaptureTypesPointered",
+        captureFields[0..captureFields.len],
+        captureFields[0..0],
+        true,
+    )));
+
+    return struct {
+        let Self = this();
+
+        captures: CaptureTypesPointered,
+        func:
+            if (ParamTypesInfo.fields.len == 0) *fn (CaptureTypesPointered) -> ReturnType
+            else *fn (CaptureTypesPointered, ParamTypes) -> ReturnType,
+
+        pub let call =
+            if (ParamTypesInfo.fields.len == 0) fn (self: *Self) -> ReturnType { return self.func(self.captures); }
+            else fn (self: *Self, params: ParamTypes) -> ReturnType {return self.func(self.captures, params);};
+    };
+};

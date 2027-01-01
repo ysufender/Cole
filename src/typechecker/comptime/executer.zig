@@ -123,6 +123,7 @@ pub const Scope = struct {
     pc: defines.Offset,
     variables: Variables,
     body: []const defines.StatementPtr,
+    boundary: bool = false,
     kind: enum {
         Block,
         Range,
@@ -225,6 +226,10 @@ pub fn executeCall(self: *Executer, func: JIR.Function, args: []const Comptime.V
     defer self.typechecker.currentScope = pscope;
     self.typechecker.currentScope = func.scope;
 
+    const prevOwner = self.typechecker.folder.currentOwner;
+    self.typechecker.folder.currentOwner = self.typechecker.folder.methodOwners.get(func.scope);
+    defer self.typechecker.folder.currentOwner = prevOwner;
+
     const prevInst = self.typechecker.folder.currentInstantiation;
     self.typechecker.folder.currentInstantiation =
         if (self.typechecker.folder.captures.contains(func.scope)) func.scope
@@ -257,6 +262,7 @@ pub fn executeCall(self: *Executer, func: JIR.Function, args: []const Comptime.V
         .variables = .empty,
         .body = body,
         .kind = .Block,
+        .boundary = true,
         .data = .{ .block = {} },
     });
     defer self.stack.revert(base);
@@ -707,6 +713,7 @@ pub fn getVar(self: *const Executer, name: defines.StringPtr) ?Comptime.Value.Pt
     while (i > 0) {
         i -= 1;
         if (self.stack.items[i].variables.get(name)) |v| return v;
+        if (self.stack.items[i].boundary) break;
     }
 
     return null;
@@ -719,6 +726,7 @@ pub fn setVar(self: *const Executer, name: defines.StringPtr, val: Comptime.Valu
         if (self.stack.items[i].variables.getEntry(name)) |v| {
             v.value_ptr.* = val;
         }
+        if (self.stack.items[i].boundary) break;
     }
 }
 

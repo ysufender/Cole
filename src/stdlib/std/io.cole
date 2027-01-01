@@ -1,0 +1,156 @@
+import std::io::stream as Stream;
+import std::io::file::ofile as OutputFile;
+import std::io::file::ifile as InputFile;
+import std::memory::allocator as Allocator;
+import std::uxn as Uxn;
+
+let FILE = #(@extern, @opaque, 1, @align 1) struct { };
+
+let stdout: mut *mut FILE = #(@extern) default;
+let stdin: mut *mut FILE = #(@extern) default;
+let stderr: mut *mut FILE = #(@extern) default;
+
+pub let StdOut = fn () -> Stream::Output {
+    if Uxn::isUxn() {
+        return (
+            default,
+            uxnOutWrite,
+            uxnOutWriteLine,
+            uxnOutWriteBuffer,
+            noseek,
+            noclose,
+            noflush,
+        );
+    }
+    else {
+        return (
+            cast(stdout),
+            OutputFile::write,
+            OutputFile::writeline,
+            OutputFile::writebuffer,
+            noseek,
+            noclose,
+            OutputFile::flush
+        );
+    }
+};
+
+pub let StdErr = fn () -> Stream::Output {
+    if Uxn::isUxn() {
+        return (
+            default,
+            uxnErrWrite,
+            uxnErrWriteLine,
+            uxnErrWriteBuffer,
+            noseek,
+            noclose,
+            noflush,
+        );
+    }
+    else {
+        return (
+            cast(stderr),
+            OutputFile::write,
+            OutputFile::writeline,
+            OutputFile::writebuffer,
+            noseek,
+            noclose,
+            OutputFile::flush
+        );
+    }
+};
+
+pub let StdIn = fn () -> Stream::Input {
+    if Uxn::isUxn() {
+        return (
+            default,
+            uxnInRead,
+            uxnInReadLine,
+            uxnInReadBuffer,
+            noexhaust,
+            noseek,
+            notell,
+            noclose,
+        );
+    }
+    else {
+        return (
+            cast(stdin),
+            InputFile::read,
+            InputFile::readline,
+            InputFile::readbuffer,
+            noexhaust,
+            noseek,
+            notell,
+            noclose,
+        );
+    }
+};
+
+let uxnOutWrite = fn (stream: *mut void, ch: u8) -> Stream::Result {
+    Uxn::Console::WriteByte(ch);
+    return @Ok;
+};
+
+let uxnOutWriteLine = fn (stream: *mut void, str: []u8) -> Stream::Result {
+    Uxn::Console::WriteLine(str);
+    return @Ok;
+};
+
+let uxnOutWriteBuffer = fn (stream: *mut void, buf: []u8) -> Stream::Result {
+    Uxn::Console::Write(buf);
+    return @Ok;
+};
+
+let uxnErrWrite = fn (stream: *mut void, ch: u8) -> Stream::Result {
+    Uxn::Console::ErrorByte(ch);
+    return @Ok;
+};
+
+let uxnErrWriteLine = fn (stream: *mut void, str: []u8) -> Stream::Result {
+    Uxn::Console::Error(str);
+    Uxn::Console::ErrorByte('\n');
+    return @Ok;
+};
+
+let uxnErrWriteBuffer = fn (stream: *mut void, buf: []u8) -> Stream::Result {
+    Uxn::Console::Error(buf);
+    return @Ok;
+};
+
+let uxnInRead = fn (stream: *mut void) -> Stream::Input::ReadResult {
+    return (@Ok, Uxn::Console::ReadByte());
+};
+
+let uxnInReadLine = fn (stream: *mut void, allocator: Allocator::Allocator) -> Stream::Input::ReadLineResult {
+    return (@Err, ());
+};
+
+let uxnInReadBuffer = fn (stream: *mut void, buffer: []mut u8) -> Stream::Input::ReadLineResult {
+    let i: mut usize = 0;
+    while i < buffer.len {
+        buffer[i] = Uxn::Console::ReadByte();
+        i = i + 1;
+    }
+    return (@Ok, buffer);
+};
+
+let noexhaust = fn (stream: *mut void, allocator: Allocator::Allocator) -> Stream::Input::ReadLineResult {
+    return default;
+};
+
+let noseek = fn (stream: *mut void, off: usize, base: Stream::Base) -> Stream::Result {
+    return @Ok;
+};
+
+let noclose = fn (stream: *mut void) -> Stream::Result {
+    return @Ok;
+};
+
+let noflush = fn (stream: *mut void) -> Stream::Result {
+    return @Ok;
+};
+
+let notell = fn (stream: *mut void) -> i32 {
+    return 0;
+};

@@ -160,5 +160,6 @@ pub const CompilerError = error {
     RunError,
     ExportOfPrivateFunction,
     MissingDefaultValue,
+    PreludeError,
     Terminate,
 };

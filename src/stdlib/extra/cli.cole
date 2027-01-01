@@ -1,0 +1,318 @@
+import std::io::stream as IO;
+import std::string as String;
+import std::memory::allocator as Allocator;
+import std::collections::arraylist as ArrayList;
+import std;
+
+let StrList = ArrayList::ArrayList([]u8);
+
+pub let Value = union(enum) {
+    Int: mut c_long,
+    String: mut []u8,
+    Bool: mut bool,
+    List: mut StrList,
+
+    pub let tagName = [4][]u8(
+        "Int",
+        "String",
+        "Bool",
+        "List",
+    );
+
+    pub let toStr = fn (self: Value, allocator: Allocator::Allocator) -> []u8 {
+        return switch self {
+            @Int -> |val| switch String::toStr(c_long)(val, allocator) {
+                @Some -> |s| s,
+                @None -> "",
+            },
+            @String -> |val| val,
+            @Bool -> |val| switch String::toStr(bool)(val, allocator) {
+                @Some -> |s| s,
+                @None -> "",
+            },
+            @List -> "[]",
+        };
+    };
+};
+
+pub let KeyValuePair = struct {
+    key: []u8,
+    short: []u8,
+    value: mut Value,
+    desc: []u8,
+    isSet: mut bool,
+};
+
+let PairList = ArrayList::ArrayList(KeyValuePair);
+
+pub let Args = struct {
+    pairs: mut PairList,
+    positionals: mut StrList,
+    rest: mut StrList,
+    flags: mut StrList,
+
+    let matchesKey = fn (pair: KeyValuePair, key: []u8) -> bool {
+        return String::equals(key, pair.key) or (pair.short.len > 0 and String::equals(key, pair.short));
+    };
+
+    pub let get = fn (self: *Args, key: []u8) -> std::Option(Value) {
+        for self.pairs.items, |pair| {
+            if matchesKey(pair, key) {
+                return (@Some, pair.value);
+            }
+        }
+
+        return (@None, ());
+    };
+
+    pub let getSet = fn (self: *Args, key: []u8) -> std::Option(Value) {
+        for self.pairs.items, |pair| {
+            if pair.isSet and matchesKey(pair, key) {
+                return (@Some, pair.value);
+            }
+        }
+
+        return (@None, ());
+    };
+
+    pub let isSet = fn (self: *Args, key: []u8) -> bool {
+        for self.pairs.items, |pair| {
+            if matchesKey(pair, key) {
+                return pair.isSet;
+            }
+        }
+
+        return false;
+    };
+
+    pub let getBool = fn (self: *Args, key: []u8) -> bool {
+        return switch self.get(key) {
+            @Some -> |v| v.Bool,
+            @None -> false,
+        };
+    };
+
+    pub let getStr = fn (self: *Args, key: []u8, fallback: []u8) -> []u8 {
+        return switch self.getSet(key) {
+            @Some -> |v| v.String,
+            @None -> fallback,
+        };
+    };
+
+    pub let getMulti = fn (self: *Args, key: []u8) -> [][]u8 {
+        return switch self.get(key) {
+            @Some -> |v| v.List.items,
+            @None -> default,
+        };
+    };
+
+    pub let option = fn (self: *mut Args, allocator: Allocator::Allocator, name: []u8, short: []u8, def: bool, desc: []u8) -> bool {
+        return switch self.pairs.&.append(allocator, (name, short, (@Bool, def), desc, false)) {
+            @Ok -> false,
+            @Err -> true,
+        };
+    };
+
+    pub let param = fn (self: *mut Args, allocator: Allocator::Allocator, name: []u8, short: []u8, def: Value, desc: []u8) -> bool {
+        return switch self.pairs.&.append(allocator, (name, short, def, desc, false)) {
+            @Ok -> false,
+            @Err -> true,
+        };
+    };
+
+    pub let multi = fn (self: *mut Args, allocator: Allocator::Allocator, name: []u8, short: []u8, desc: []u8) -> bool {
+        return switch self.pairs.&.append(allocator, (name, short, (@List, StrList::empty), desc, false)) {
+            @Ok -> false,
+            @Err -> true,
+        };
+    };
+
+    let typeLabel = fn (val: Value) -> []u8 {
+        return switch val {
+            @Bool -> "",
+            @Int -> " <int>",
+            @String -> " <str>",
+            @List -> " <item>",
+        };
+    };
+
+    pub let help = fn (self: *Args, stream: IO::Output, allocator: Allocator::Allocator) -> void {
+        if self.pairs.items.len == 0 {
+            return;
+        }
+
+        let maxShortWidth: mut usize = 0;
+        for self.pairs.items, |pair| {
+            if pair.short.len > maxShortWidth {
+                maxShortWidth = pair.short.len;
+            }
+        }
+        let shortColWidth: usize = if (maxShortWidth > 0) maxShortWidth + 2 else 0;
+
+        let maxWidth: mut usize = 0;
+        for self.pairs.items, |pair| {
+            let w: usize = shortColWidth + pair.key.len + typeLabel(pair.value).len;
+            if w > maxWidth {
+                maxWidth = w;
+            }
+        }
+
+        _ = stream.writeline("\x1b[1;33mOptions:\x1b[0m");
+        for self.pairs.items, |pair| {
+            let tlabel = typeLabel(pair.value);
+            _ = stream.writebuffer("  \x1b[32m");
+            if shortColWidth > 0 {
+                if pair.short.len > 0 {
+                    _ = stream.writebuffer(pair.short);
+                    _ = stream.writebuffer(", ");
+                    let sPad: mut usize = maxShortWidth - pair.short.len;
+                    while sPad > 0 {
+                        _ = stream.writebuffer(" ");
+                        sPad = sPad - 1;
+                    }
+                }
+                else {
+                    let sPad: mut usize = shortColWidth;
+                    while sPad > 0 {
+                        _ = stream.writebuffer(" ");
+                        sPad = sPad - 1;
+                    }
+                }
+            }
+            _ = stream.writebuffer(pair.key);
+            _ = stream.writebuffer("\x1b[0m");
+            if tlabel.len > 0 {
+                _ = stream.writebuffer("\x1b[2m");
+                _ = stream.writebuffer(tlabel);
+                _ = stream.writebuffer("\x1b[0m");
+            }
+
+            let curWidth: usize = shortColWidth + pair.key.len + tlabel.len;
+            let pad: mut usize = (maxWidth - curWidth) + 3;
+            while pad > 0 {
+                _ = stream.writebuffer(" ");
+                pad = pad - 1;
+            }
+
+            _ = stream.writebuffer(pair.desc);
+
+            switch pair.value {
+                @Int -> {
+                    _ = stream.writebuffer(" \x1b[2m[default: ");
+                    _ = stream.writebuffer(Value::toStr(pair.value, allocator));
+                    _ = stream.writebuffer("]\x1b[0m");
+                }
+                @String -> |str| {
+                    if str.len > 0 {
+                        _ = stream.writebuffer(" \x1b[2m[default: ");
+                        _ = stream.writebuffer(str);
+                        _ = stream.writebuffer("]\x1b[0m");
+                    }
+                }
+                @Bool -> |b| {
+                    if b {
+                        _ = stream.writebuffer(" \x1b[2m[default: true]\x1b[0m");
+                    }
+                }
+                @List -> {}
+            }
+
+            _ = stream.writeline("");
+        }
+    };
+
+    let findIndex = fn (self: *Args, key: []u8) -> std::Option(usize) {
+        for 0..self.pairs.items.len, |index| {
+            if matchesKey(self.pairs.items[index], key) {
+                return (@Some, index);
+            }
+        }
+        return (@None, ());
+    };
+
+    pub let parse = fn (self: *mut Args, args: [][]u8, stream: IO::Output, allocator: Allocator::Allocator) -> bool {
+        let i: mut usize = 0;
+        while i < args.len {
+            let arg = args[i];
+            if String::equals(arg, "--") {
+                i = i + 1;
+                while i < args.len {
+                    _ = self.rest.&.append(allocator, args[i]);
+                    i = i + 1;
+                }
+                break;
+            }
+
+            if arg.len > 0 and arg[0] == '-' {
+                switch findIndex(self, arg) {
+                    @Some -> |idx| {
+                        let pair = self.pairs.items[idx].&;
+                        switch pair.value {
+                            @Bool -> {
+                                pair.value = (@Bool, true);
+                                pair.isSet = true;
+                                _ = self.flags.&.append(allocator, arg);
+                            }
+                            @String -> {
+                                if i + 1 >= args.len {
+                                    _ = stream.writebuffer("error: Missing value after ");
+                                    _ = stream.writeline(arg);
+                                    return true;
+                                }
+                                i = i + 1;
+                                pair.value = (@String, args[i]);
+                                pair.isSet = true;
+                            }
+                            @List -> {
+                                if i + 1 >= args.len {
+                                    _ = stream.writebuffer("error: Missing value after ");
+                                    _ = stream.writeline(arg);
+                                    return true;
+                                }
+                                i = i + 1;
+                                let list: mut StrList = pair.value.List;
+                                _ = list.&.append(allocator, args[i]);
+                                pair.value = (@List, list);
+                                pair.isSet = true;
+                            }
+                            @Int -> {
+                                if i + 1 >= args.len {
+                                    _ = stream.writebuffer("error: Missing value after ");
+                                    _ = stream.writeline(arg);
+                                    return true;
+                                }
+                                i = i + 1;
+                                pair.value = (@Int, String::strToInt(args[i]));
+                                pair.isSet = true;
+                            }
+                        }
+                    }
+                    @None -> {
+                        if String::equals(arg, "--help") or String::equals(arg, "-h") {
+                            help(self, stream, allocator);
+                        }
+                        else {
+                            _ = self.flags.&.append(allocator, arg);
+                        }
+                    }
+                }
+            }
+            else {
+                _ = self.positionals.&.append(allocator, arg);
+            }
+
+            i = i + 1;
+        }
+
+        return false;
+    };
+};
+
+pub let init = fn (gpa: Allocator::Allocator, count: usize) -> mut Args {
+    let pairs = switch PairList::init(gpa, count) {
+        @Some -> |list| list,
+        @None -> PairList::empty,
+    };
+
+    return (pairs, StrList::empty, StrList::empty, StrList::empty);
+};

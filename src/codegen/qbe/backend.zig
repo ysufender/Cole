@@ -39,6 +39,8 @@ pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.Compi
         return Error.BackendError;
     }
 
+    try fixRelocSuffixes(outDir, context.io, _asmPath, allocator);
+
     const _objPath = std.fmt.allocPrint(allocator, "{s}.o", .{context.settings.outputFile}) catch return Error.AllocatorFailure;
     {
         const file = outDir.createFile(context.io, _objPath, .{ }) catch return Error.IOError;
@@ -142,7 +144,28 @@ pub fn compile(outDir: Dir, allocator: std.mem.Allocator, context: *common.Compi
         return Error.BackendError;
     }
 
+    if (context.settings.buildInfo.target == .Shared and context.settings.buildInfo.platform != .Windows) {
+        clearExecStack(outDir, context.io, outputFileName) catch {
+            report("Failed to clear executable stack flag.");
+            return Error.IOError;
+        };
+    }
+
     return output;
+}
+
+// @Beware QBE writes relocation suffixes of extern symbols in lowercase,
+// but minias only accepts them in uppercase.
+fn fixRelocSuffixes(dir: Dir, io: std.Io, sub_path: []const u8, allocator: std.mem.Allocator) Error!void {
+    const source = dir.readFileAlloc(io, sub_path, allocator, .unlimited)
+        catch return Error.IOError;
+    defer allocator.free(source);
+
+    _ = std.mem.replace(u8, source, "@plt\n", "@PLT\n", source);
+    _ = std.mem.replace(u8, source, "@gotpcrel(", "@GOTPCREL(", source);
+
+    dir.writeFile(io, .{ .sub_path = sub_path, .data = source })
+        catch return Error.IOError;
 }
 
 fn report(comptime msg: []const u8) void {
@@ -166,5 +189,57 @@ fn createStdIncludes(dir: Dir, io: std.Io) Error!void {
 
         file.writePositionalAll(io, stdh.@"1", 0)
             catch return Error.IOError;
+    }
+}
+
+// @Beware Otherwise loading prelude causes problems, or may cause problems.
+// It is best to clear that bit.
+fn clearExecStack(dir: Dir, io: std.Io, sub_path: []const u8) !void {
+    const file = try dir.openFile(io, sub_path, .{ .mode = .read_write });
+    defer file.close(io);
+
+    var ehdr: [64]u8 = undefined;
+    _ = try file.readPositionalAll(io, &ehdr, 0);
+    if (!std.mem.eql(u8, ehdr[0..4], "\x7fELF")) return;
+    if (ehdr[4] != 2) return; // ELFCLASS64
+
+    const phoff = std.mem.readInt(u64, ehdr[32..40], .little);
+    const phentsize = std.mem.readInt(u16, ehdr[54..56], .little);
+    const phnum = std.mem.readInt(u16, ehdr[56..58], .little);
+
+    const PT_NOTE: u32 = 4;
+    const PT_GNU_STACK: u32 = 0x6474e551;
+    const PF_X: u32 = 1;
+    const PF_W: u32 = 2;
+    const PF_R: u32 = 4;
+
+    var note_offset: ?u64 = null;
+
+    var i: usize = 0;
+    while (i < phnum) : (i += 1) {
+        const offset = phoff + i * phentsize;
+        var phdr: [56]u8 = undefined;
+        _ = try file.readPositionalAll(io, &phdr, offset);
+
+        const p_type = std.mem.readInt(u32, phdr[0..4], .little);
+        if (p_type == PT_GNU_STACK) {
+            const p_flags = std.mem.readInt(u32, phdr[4..8], .little);
+            if ((p_flags & PF_X) != 0) {
+                var new_flags: [4]u8 = undefined;
+                std.mem.writeInt(u32, &new_flags, p_flags & ~PF_X, .little);
+                try file.writePositionalAll(io, &new_flags, offset + 4);
+            }
+            return;
+        } else if (p_type == PT_NOTE and note_offset == null) {
+            note_offset = offset;
+        }
+    }
+
+    if (note_offset) |offset| {
+        var new_phdr = std.mem.zeroes([56]u8);
+        std.mem.writeInt(u32, new_phdr[0..4], PT_GNU_STACK, .little);
+        std.mem.writeInt(u32, new_phdr[4..8], PF_R | PF_W, .little);
+        std.mem.writeInt(u64, new_phdr[48..56], 16, .little); // p_align
+        try file.writePositionalAll(io, &new_phdr, offset);
     }
 }

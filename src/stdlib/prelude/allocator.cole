@@ -1,0 +1,63 @@
+import prelude::types as Types;
+import std::memory::allocator as Allocator;
+
+let hostCreate = fn (ctx: *mut void, size: usize) -> Allocator::Result(*mut void) {
+    let host: *mut Types::HostAllocator = unsafeCast(ctx);
+    let ptr = host.alloc(size, 8);
+    let ptrAddr: usize = unsafeCast(ptr);
+    if ptrAddr == 0 {
+        return (@Err, @OutOfMemory);
+    }
+    return (@Ok, unsafeCast(ptr));
+};
+
+let hostDestroy = fn (ctx: *mut void, ptr: *void) -> void {
+    let host: *mut Types::HostAllocator = unsafeCast(ctx);
+    host.free(unsafeCast(ptr), 0, 8);
+};
+
+let hostAlloc = fn (ctx: *mut void, count: usize, bytesEach: usize) -> Allocator::Result([]mut void) {
+    let host: *mut Types::HostAllocator = unsafeCast(ctx);
+    let total: usize = count * bytesEach;
+    let ptr = host.alloc(total, 8);
+    let ptrAddr: usize = unsafeCast(ptr);
+    if ptrAddr == 0 {
+        return (@Err, @OutOfMemory);
+    }
+    let raw: Types::RawSlice = (ptr, total);
+    let bytesPtr: *[]mut u8 = unsafeCast(raw.&);
+    let bytes: []mut u8 = bytesPtr.*;
+    return (@Ok, unsafeCast(bytes));
+};
+
+let hostDealloc = fn (ctx: *mut void, arr: []void) -> void {
+    let host: *mut Types::HostAllocator = unsafeCast(ctx);
+    let bytes: []mut u8 = unsafeCast(arr);
+    host.free(bytes.ptr, bytes.len, 8);
+};
+
+let hostRealloc = fn (ctx: *mut void, arr: []mut void, count: usize, bytesEach: usize) -> Allocator::Result([]mut void) {
+    let host: *mut Types::HostAllocator = unsafeCast(ctx);
+    let oldBytes: []mut u8 = unsafeCast(arr);
+    let newTotal: usize = count * bytesEach;
+    let ptr = host.realloc(oldBytes.ptr, oldBytes.len, newTotal, 8);
+    let ptrAddr: usize = unsafeCast(ptr);
+    if ptrAddr == 0 {
+        return (@Err, @OutOfMemory);
+    }
+    let raw: Types::RawSlice = (ptr, newTotal);
+    let newBytesPtr: *[]mut u8 = unsafeCast(raw.&);
+    let newBytes: []mut u8 = newBytesPtr.*;
+    return (@Ok, unsafeCast(newBytes));
+};
+
+pub let fromHost = fn (host: *mut Types::HostAllocator) -> Allocator::Allocator {
+    return (
+        unsafeCast(host),
+        hostCreate,
+        hostDestroy,
+        hostAlloc,
+        hostDealloc,
+        hostRealloc,
+    );
+};

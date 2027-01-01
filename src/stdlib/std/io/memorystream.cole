@@ -1,0 +1,191 @@
+import std::memory::allocator as Allocator;
+import std::io::stream as Stream;
+import std::c::memory as Memory;
+import std::ascii as ASCII;
+
+pub let MemoryStream = struct {
+    buffer: []mut u8,
+    windex: mut usize,
+    rindex: mut usize,
+
+    pub let init = fn (buffer: []mut u8) -> mut MemoryStream {
+        return (buffer, 0, 0);
+    };
+
+    pub let ostream = fn (self: *mut MemoryStream) -> Stream::Output {
+        return (cast(self), write, writeline, writebuffer, oseek, close, flush);
+    };
+
+    pub let istream = fn (self: *mut MemoryStream) -> Stream::Input {
+        return (cast(self), read, readline, readbuffer, exhaust, iseek, tell, close);
+    };
+    
+    pub let slice = fn (self: *MemoryStream) -> []u8 {
+        return self.buffer[0..self.windex];
+    };
+    
+    let write = fn (ctx: *mut void, ch: u8) -> Stream::Result {
+        let self: *mut MemoryStream = cast(ctx);
+
+        if self.windex >= self.buffer.len {
+            return @Err;
+        }
+
+        self.buffer[self.windex] = ch;
+        self.windex = self.windex + 1;
+
+        return @Ok;
+    };
+
+    let writeline = fn (ctx: *mut void, buffer: []u8) -> Stream::Result {
+        _ = writebuffer(ctx, buffer);
+        return write(ctx, '\n');
+    };
+
+    let writebuffer = fn (ctx: *mut void, buffer: []u8) -> Stream::Result {
+        let self: *mut MemoryStream = cast(ctx);
+
+        for buffer, |ch| {
+            if self.windex >= self.buffer.len {
+                return @Err;
+            }
+
+            self.buffer[self.windex] = ch;
+            self.windex = self.windex + 1;
+        }
+
+        return @Ok;
+    };
+
+    let oseek = fn (ctx: *mut void, off: usize, base: Stream::Base) -> Stream::Result {
+        let self: *mut MemoryStream = cast(ctx);
+
+        switch base {
+            @Start -> {
+                if off >= self.buffer.len {
+                    return @Err;
+                }
+                
+                self.windex = off;
+            }
+            @Current -> {
+                if off + self.windex >= self.buffer.len {
+                    return @Err;
+                }
+
+                self.windex = self.windex + off;
+            }
+            @End -> {
+                if off >= self.buffer.len {
+                    return @Err;
+                }
+
+                self.windex = self.buffer.len - 1 - off;
+            }
+        }
+
+        return @Ok;
+    };
+
+    let close = fn (ctx: *mut void) -> Stream::Result { return @Ok; };
+    let flush = fn (ctx: *mut void) -> Stream::Result { return @Ok; };
+
+    let read = fn (ctx: *mut void) -> Stream::Input::ReadResult {
+        let self: *mut MemoryStream = cast(ctx);
+
+        if self.rindex >= self.buffer.len {
+            return (@EOS, ());
+        }
+
+        let ch = self.buffer[self.rindex];
+        self.rindex = self.rindex + 1;
+        return (@Ok, ch);
+    };
+
+    let readline = fn (ctx: *mut void, gpa: Allocator::Allocator) -> Stream::Input::ReadLineResult {
+        let self: *mut MemoryStream = cast(ctx);
+
+        let start = self.rindex;
+        let ch = self.buffer[self.rindex];
+        while ch != '\n' {
+            if self.rindex >= self.buffer.len {
+                return (@EOS, ());
+            }
+            self.rindex = self.rindex + 1;
+        }
+        self.rindex = self.rindex + 1;
+
+        switch Allocator::Allocator::alloc(u8)(gpa, self.rindex - 1 - start) {
+            @Ok -> |mem| {
+                Memory::copy(u8)(mem, self.buffer[start..self.rindex - 1]);
+                return (@Ok, mem);
+            }
+            @Err -> return (@Err, ());
+        }
+
+        unreachable();
+    };
+
+    let readbuffer = fn (ctx: *mut void, buffer: []mut u8) -> Stream::Input::ReadLineResult {
+        let self: *mut MemoryStream = cast(ctx);
+
+        for 0..buffer.len, |i| {
+            switch read(ctx) {
+                @Ok -> |c| buffer[i] = c;
+                @Err -> return (@Err, ());
+                @EOS -> return (@EOS, ());
+            }
+        }
+
+        return (@Ok, buffer);
+    };
+
+    let exhaust = fn (ctx: *mut void, gpa: Allocator::Allocator) -> Stream::Input::ReadLineResult {
+        let self: *mut MemoryStream = cast(ctx);
+
+        switch Allocator::Allocator::alloc(u8)(gpa, self.buffer.len) {
+            @Ok -> |mem| {
+                Memory::copy(u8)(mem, self.buffer);
+                return (@Ok, mem);
+            }
+            @Err -> return (@Err, ());
+        }
+
+        unreachable();
+    };
+
+    let iseek = fn (ctx: *mut void, off: usize, base: Stream::Base) -> Stream::Result {
+        let self: *mut MemoryStream = cast(ctx);
+
+        switch base {
+            @Start -> {
+                if off >= self.buffer.len {
+                    return @Err;
+                }
+                
+                self.rindex = off;
+            }
+            @Current -> {
+                if off + self.windex >= self.buffer.len {
+                    return @Err;
+                }
+
+                self.rindex = self.rindex + off;
+            }
+            @End -> {
+                if off >= self.buffer.len {
+                    return @Err;
+                }
+
+                self.rindex = self.buffer.len - 1 - off;
+            }
+        }
+
+        return @Ok;
+    };
+
+    let tell = fn (ctx: *mut void) -> i32 {
+        let self: *mut MemoryStream = cast(ctx);
+        return unsafeCast(self.rindex);
+    };
+};

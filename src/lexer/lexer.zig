@@ -2,6 +2,7 @@ const std = @import("std");
 const common = @import("../core/common.zig");
 const collections = @import("../util/collections.zig");
 const defines = @import("../core/defines.zig");
+const Settings = common.CompilerSettings;
 
 const assert = std.debug.assert;
 
@@ -36,10 +37,11 @@ pub const TokenType = enum(u8) {
     String, Integer, Float, False, True, LiteralPrefix,
     Discard,
     Range,
+    User,
     EOF,
 };
 
-pub const Position = struct {
+pub const Position = extern struct {
     line: defines.Offset,
     column: defines.Offset,
 };
@@ -173,6 +175,79 @@ pub const Token = struct {
             .{locationIdentifier}
         ) catch "AllocatorFailure";
         common.log.info("{s}{s}", .{locationIdentifier, if (last) "\n" else ""});
+    }
+};
+
+pub const LexerHost = extern struct {
+    ctx: *anyopaque,
+    allocator: *const Settings.HostAllocator,
+    source: Settings.ExternSlice(u8),
+    fileName: Settings.ExternSlice(u8),
+    ch: u8,
+    start: defines.Offset,
+    current: defines.Offset,
+    end: defines.Offset,
+    isAtEnd: *const fn (*anyopaque) callconv(.c) bool,
+    peek: *const fn (*anyopaque) callconv(.c) u8,
+    advance: *const fn (*anyopaque) callconv(.c) u8,
+    match: *const fn (*anyopaque, u8) callconv(.c) bool,
+    skipWhitespace: *const fn (*anyopaque) callconv(.c) void,
+    getCurrent: *const fn (*anyopaque) callconv(.c) defines.Offset,
+    addToken: *const fn (*anyopaque, u8, defines.Offset, defines.Offset) callconv(.c) bool,
+    report: *const fn (*anyopaque, Settings.ExternSlice(u8), defines.Offset, defines.Offset) callconv(.c) void,
+};
+
+const HostCallbacks = struct {
+    fn fromCtx(ctx: *anyopaque) *Lexer {
+        return @ptrCast(@alignCast(ctx));
+    }
+
+    fn isAtEnd(ctx: *anyopaque) callconv(.c) bool {
+        return fromCtx(ctx).isAtEnd();
+    }
+
+    fn peek(ctx: *anyopaque) callconv(.c) u8 {
+        return fromCtx(ctx).peek();
+    }
+
+    fn advance(ctx: *anyopaque) callconv(.c) u8 {
+        return fromCtx(ctx).advance();
+    }
+
+    fn match(ctx: *anyopaque, expected: u8) callconv(.c) bool {
+        return fromCtx(ctx).match(expected);
+    }
+
+    fn skipWhitespace(ctx: *anyopaque) callconv(.c) void {
+        fromCtx(ctx).skipWhitespace();
+    }
+
+    fn getCurrent(ctx: *anyopaque) callconv(.c) defines.Offset {
+        return fromCtx(ctx).current;
+    }
+
+    fn addToken(ctx: *anyopaque, tokenType: u8, start: defines.Offset, end: defines.Offset) callconv(.c) bool {
+        const self = fromCtx(ctx);
+        const tag = std.enums.fromInt(TokenType, tokenType) orelse return false;
+        self.tokens.append(self.allocator(), .{
+            .type = tag,
+            .start = start,
+            .end = end,
+        }) catch return false;
+        return true;
+    }
+
+    fn report(ctx: *anyopaque, msg: Settings.ExternSlice(u8), start: defines.Offset, end: defines.Offset) callconv(.c) void {
+        const self = fromCtx(ctx);
+        const errToken = Token{
+            .type = .EOF,
+            .start = start,
+            .end = if (end > start) end else start + 1,
+        };
+        const pos = errToken.position(self.context, self.file);
+        common.log.err("{s}", .{msg.toSlice()});
+        common.log.err("...." ++ " In {s} {d}:{d}", .{self.context.getFileName(self.file), pos.line, pos.column});
+        errToken.printLocation(self.allocator(), self.context, self.file, pos, true);
     }
 };
 
@@ -411,9 +486,10 @@ fn scanToken(self: *Lexer) common.CompilerError!void {
                             |idx| idx
                         else
                             self.end;
-
                     if (self.source[idx - 1] == '\\') {
                         self.current = @intCast(idx + 1);
+                        // fixed a bug (TC_42)
+                        if(self.current > self.source.len) break :index self.end;  
                         continue;
                     }
 
@@ -469,8 +545,29 @@ fn scanToken(self: *Lexer) common.CompilerError!void {
                 break :blk self.addToken(getType(str));
             }
             else {
-                self.report("Unexpected character '{c}'", .{ch});
-                return Error.UnexpectedCharacter;
+                var alloc = self.allocator();
+                var hostAlloc = Settings.HostAllocator.init(&alloc);
+                const host = LexerHost{
+                    .ctx = @ptrCast(self),
+                    .allocator = &hostAlloc,
+                    .source = Settings.ExternSlice(u8).from(self.source),
+                    .fileName = Settings.ExternSlice(u8).from(self.context.getFileName(self.file)),
+                    .ch = ch,
+                    .start = self.start,
+                    .current = self.current,
+                    .end = self.end,
+                    .isAtEnd = HostCallbacks.isAtEnd,
+                    .peek = HostCallbacks.peek,
+                    .advance = HostCallbacks.advance,
+                    .match = HostCallbacks.match,
+                    .skipWhitespace = HostCallbacks.skipWhitespace,
+                    .getCurrent = HostCallbacks.getCurrent,
+                    .addToken = HostCallbacks.addToken,
+                    .report = HostCallbacks.report,
+                };
+                if (!self.context.callbacks.lexPlugin(&host)) {
+                    return Error.UnexpectedCharacter;
+                }
             }
         }
     };
@@ -1064,3 +1161,340 @@ test "TC_26 [lex]"{
     const expected = [_]TokenType{.Identifier , .Identifier ,.BangEqual , .Identifier ,.EOF};
     try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
 }
+
+
+test "TC_27 [lex]"{
+    // case >=
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x >= y" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Identifier ,.GreaterEqual , .Identifier ,.EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+test "TC_28 [lex]"{
+    // case >>
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x >> y" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Identifier ,.RightShift , .Identifier ,.EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+test "TC_29 [lex]"{
+    // case >>
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x > y" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Identifier ,.Greater , .Identifier ,.EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+test "TC_30 [lex]"{
+    // case  <
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x <= y" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Identifier ,.LesserEqual , .Identifier ,.EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+test "TC_31 [lex]"{
+    // case <<
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x << y" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Identifier ,.LeftShift , .Identifier ,.EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+test "TC_32 [lex]"{
+    // case <
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x < y" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Identifier ,.Lesser , .Identifier ,.EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+test "TC_33 [lex]"{
+    // case |
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x | y" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Identifier ,.Pipe , .Identifier ,.EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+test "TC_34 [lex]"{
+    // case &
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x & y" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Identifier ,.Ampersand , .Identifier ,.EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+test "TC_35 [lex]"{
+    // case '
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x = '' " , "test.cole");
+    try testing.expectError(Error.EmptyCharLiteral,_lex.lex() );
+}
+
+
+test "TC_36 [lex]"{
+    // case '
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x = 'a'" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Identifier ,.Equal , .Integer ,.EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+test "TC_37 [lex]"{
+    // case '
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x = '\\x41'" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Identifier ,.Equal , .Integer ,.EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+test "TC_38 [lex]"{
+    // case '
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x = '\\\\'" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Identifier ,.Equal , .Integer ,.EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+test "TC_39 [lex]"{
+    // case '
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x = '\\s'" , "test.cole");
+    try testing.expectError(Error.UnexpectedCharacter , _lex.lex());
+}
+
+
+test "TC_40 [lex]"{
+    // case '
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "x = '\\xs'" , "test.cole");
+    try testing.expectError(Error.UnexpectedCharacter , _lex.lex());
+}
+
+
+test "TC_41 [lex]"{
+    // case "
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "hello \"world\" end" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Identifier ,.String , .Identifier ,.EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+test "TC_42 [lex]"{
+    // case "
+    //  where if no ending " in found and current > end
+    // In this case lexer was getting stuck in an endless loop.
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "let hello = \"world\\" , "test.cole");
+    try testing.expectError(Error.UnterminatedStringLiteral , _lex.lex());
+}
+
+
+test "TC_43 [lex]"{
+    // case "
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "let hello = \"world" , "test.cole");
+    try testing.expectError(Error.UnterminatedStringLiteral , _lex.lex());
+}
+
+
+
+test "TC_44 [lex]"{
+    // case digit
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "9" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Integer , .EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+
+test "TC_45 [lex]"{
+    // case digit
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "0" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Integer , .EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+test "TC_46 [lex]"{
+    // case hex
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "0xF" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Integer , .EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+test "TC_47 [lex]"{
+    // case hex
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "0xFG" , "test.cole");
+    try testing.expectError(Error.UnexpectedCharacter , _lex.lex());
+}
+
+
+test "TC_48 [lex]"{
+    // case float
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "0.29" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Float , .EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+test "TC_49 [lex]"{
+    // case alphabet 
+    var env: TestEnv = undefined;
+    try env.init();
+    defer env.deinit();
+    var _lex = try Lexer.initFromSource(testing.allocator, &env.context, "let _ds = 0" , "test.cole");
+    const tokList = try _lex.lex();
+    const tokens =  _lex.context.getTokens(tokList);
+    const expected = [_]TokenType{.Identifier , .Let , .Identifier, .Equal , .Integer , .EOF};
+    try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+}
+
+
+test "TC_50" {
+    const _case = struct {src:[]const u8 , tok:TokenType};
+    const cases = [_]_case { 
+        .{.src = "%" , .tok = .Modulo},
+        .{.src = "," , .tok = .Comma},
+        .{ .src = "~",  .tok = .Tilde },
+        .{ .src = "^",  .tok = .Xor },
+        .{ .src = "+",  .tok = .Plus },
+        .{ .src = "*",  .tok = .Star },
+        .{ .src = "@",  .tok = .LiteralPrefix },
+        .{ .src = "!",  .tok = .Bang },
+        .{ .src = "/",  .tok = .Slash },
+        .{ .src = "==", .tok = .EqualEqual },
+        .{ .src = "#",  .tok = .Mark },
+        .{ .src = "_",  .tok = .Discard },
+    };
+
+    for (cases)|c|{
+        var env: TestEnv = undefined;
+        try env.init();
+        defer env.deinit();
+        var _lex = try Lexer.initFromSource(testing.allocator, &env.context, c.src , "test.cole");
+        const tokList = try _lex.lex();
+        const tokens =  _lex.context.getTokens(tokList);
+        const expected = [_]TokenType{.Identifier , c.tok , .EOF};
+        try testing.expectEqualSlices(TokenType, &expected , tokens.inner.type);
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

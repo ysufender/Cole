@@ -1,0 +1,84 @@
+import std::memory::allocator;
+import std::uxn as Uxn;
+
+let Result = std::memory::allocator::Result;
+
+pub let Allocator= std::memory::allocator::Allocator(default, create, destroy, alloc, dealloc, _realloc);
+
+pub let copy = fn (T: type) -> *fn ([]mut T, []T) -> void {
+    return fn (to: []mut T, from: []T) -> void {
+        if Uxn::isUxn() {
+            let i: mut usize = 0;
+            while i < from.len {
+                to[i] = from[i];
+                i = i + 1;
+            }
+            return;
+        }
+        else {
+            _ = memcpy(cast(to.ptr), cast(from.ptr), from.len * sizeOf(T));
+        }
+    };
+};
+
+let create = fn (ctx: *mut void, size: usize) -> Result(*mut void) {
+    if Uxn::isUxn() {
+        return (@Err, @OutOfMemory);
+    }
+    else {
+        let res: *mut void = cast(malloc(size));
+
+        return
+            if (res == default) (@Err, @OutOfMemory)
+            else (@Ok, res);
+    }
+};
+
+let destroy = fn (ctx: *mut void, ptr: *void) -> void {
+    if Uxn::isUxn() {
+        return;
+    }
+    else { 
+        free(unsafeCast(ptr));
+    }
+};
+
+let alloc = fn (ctx: *mut void, count: usize, sizeBytesEach: usize) -> Result([]mut void) {
+    if Uxn::isUxn() {
+        return (@Err, @OutOfMemory);
+    }
+    else {
+        let res: [@c]mut void = malloc(count * sizeBytesEach);
+
+        return
+            if (res == default) (@Err, @OutOfMemory)
+            else (@Ok, res[0..count * sizeBytesEach]);
+    }
+};
+
+let dealloc = fn (ctx: *mut void, ptr: []void) -> void {
+    if Uxn::isUxn() {
+        return;
+    }
+    else {
+        free(unsafeCast(ptr.ptr));
+    }
+};
+
+let _realloc = fn (ctx: *mut void, ptr: []mut void, nlen: usize, sizeBytesEach: usize) -> Result([]mut void) {
+    if Uxn::isUxn() {
+        return (@Err, @OutOfMemory);
+    }
+    else {
+        let res = realloc(ptr.ptr, nlen * sizeBytesEach);
+
+        return
+            if (res == default) (@Err, @OutOfMemory)
+            else (@Ok, res[0..nlen * sizeBytesEach]);
+    }
+};
+
+let malloc = #(@extern) fn (size: mut c_size) -> mut [@c]mut void { };
+let free = #(@extern) fn (ptr: [@c]mut void) -> void { };
+let realloc = #(@extern) fn (ptr: [@c]mut void, nlen: c_size) -> mut [@c]mut void { };
+let memcpy = #(@extern) fn (dst: mut [@c]mut void, src: mut [@c]void, n: mut c_size) -> mut [@c]mut void { };

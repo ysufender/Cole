@@ -1,0 +1,178 @@
+pub let Optimization = enum {
+    Og,
+    O1,
+    O2,
+    O3,
+};
+
+pub let Platform = enum {
+    Windows,
+    Unix,
+};
+
+pub let Target = enum {
+    Static,
+    Shared,
+    Executable,
+};
+
+pub let BuildInfo = struct {
+    isDebug: bool,
+    optimization: Optimization,
+    backend: []u8,
+    target: Target,
+    platform: Platform,
+};
+
+pub let SourceInfo = struct {
+    file: []u8,
+    line: u32,
+    col: u32,
+};
+
+pub let ColeInfo: struct {
+    name: []u8,
+    description: []u8,
+    versionString: []u8,
+    versionMajor: u8,
+    versionMinor: u8,
+    versionPatch: u8,
+    contributors: [][]u8,
+} = (
+    "Cole",
+    "A statically typed, ahead of time compiled language with powerful metaprogramming.",
+    "0.6.0",
+    0, 6, 0,
+    (
+        "casimirknight <deep3700@outlook.com>",
+        "Yusuf Ender Osmanoğlu <yusufenderosmanoglu@gmail.com>",
+    )
+);
+
+pub let StackFrame = #(@extern) struct {
+    function: mut []u8,
+    file: mut []u8,
+    line: mut u32,
+    col: mut u32,
+};
+
+pub let StackTrace = #(@extern) struct {
+    frame: mut StackFrame,
+    next: mut *StackTrace,
+};
+
+pub let TypeInfo = union(enum) {
+    Struct: Struct,
+    Union: Union,
+    Enum: Enum,
+    Array: Array,
+    Function: Function,
+
+    Pointer: Pointer,
+    Integer: Integer,
+    Float: Float,
+
+    Bool: bool, // mutability bool
+    Void: bool, // mutability bool
+    CInt: bool,
+    CUInt: bool,
+    CChar: bool,
+    CUChar: bool,
+    CLong: bool,
+    CULong: bool,
+    CShort: bool,
+    CUShort: bool,
+    CSize: bool,
+    Any: bool, // mutability bool
+
+    ComptimeInt: void, // Must be const
+    ComptimeFloat: void, // Must be const
+    EnumLiteral: void, // Must be const and comptime
+    Noreturn: void,
+    Type: void,
+};
+
+pub let FieldInfo = struct {
+    public: bool,
+    name: []u8,
+    valueType: type,
+    isComptime: bool,
+    default: union(enum) {
+        Some: *void,
+        None: void,
+    },
+
+    pub let defaultValue = fn (T: type) -> *fn (FieldInfo) -> T {
+        return fn (self: FieldInfo) -> T {
+            return as(*T, self.default).*;
+        };
+    };
+};
+
+pub let Struct = struct {
+    mutable: bool,
+    name: []u8,
+    fields: []FieldInfo,
+    definitions: []FieldInfo,
+    isTuple: bool,
+};
+
+pub let Union = struct {
+    isTagged: bool,
+    /// All unions must have field tags, but only
+    /// tagged unions contain them in their layout.
+    /// So runtime safety is only present for tagged
+    /// unions.
+    tag: type,
+    mutable: bool,
+    name: []u8,
+    fields: []FieldInfo,
+    definitions: []FieldInfo,
+};
+
+pub let EnumField = struct {
+    name: []u8,
+    value: u32,
+};
+
+pub let Enum = struct {
+    mutable: bool,
+    name: []u8,
+    fields: []EnumField,
+    definitions: []FieldInfo,
+};
+
+pub let Pointer = struct {
+    mutable: bool,
+    child: type,
+    size: enum {
+        Slice,
+        Single,
+        C,
+    },
+};
+
+pub let Array = struct {
+    mutable: bool,
+    child: type,
+    len: u32,
+};
+
+pub let Function = struct {
+    mutable: bool,
+    isComptime: bool, 
+    variadic: bool,
+    argTypes: []type,
+    returnType: type,
+};
+
+pub let Float = struct {
+    mutable: bool,
+    size: u8,
+};
+
+pub let Integer = struct {
+    mutable: bool,
+    size: u8,
+    isSigned: bool,
+};

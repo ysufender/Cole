@@ -1,0 +1,94 @@
+import std::c::memory;
+import std;
+
+pub let Error = enum {
+    OutOfMemory,
+    Undefined,
+};
+
+pub let Result = fn (T: type) -> type { return std::Result(T, Error); };
+
+let failingCreate = fn (ctx: *mut void, size: usize) -> Result(*mut void) { return (@Err, @Undefined); };
+let failingDestroy = fn (ctx: *mut void, ptr: *void) -> void { };
+let failingDealloc = fn (ctx: *mut void, arr: []void) -> void { };
+let failingAlloc = fn (ctx: *mut void, size: usize, byteseach: usize) -> Result([]mut void) { return (@Err,@Undefined); };
+let failingRealloc = fn (ctx: *mut void, arr: []mut void, size: usize, byteseach: usize) -> Result([]mut void) { return (@Err, @Undefined); };
+
+pub let Allocator = struct {
+    context: *mut void,
+    _create: *fn (*mut void, usize) -> Result(*mut void),
+    _destroy: *fn (*mut void, *void) -> void,
+    _alloc: *fn (*mut void, usize, usize) -> Result([]mut void),
+    _dealloc: *fn (*mut void, []void) -> void,
+    _realloc: *fn (*mut void, []mut void, usize, usize) -> Result([]mut void),
+
+    pub let Failing = Allocator(default, failingCreate, failingDestroy, failingAlloc, failingDealloc, failingRealloc);
+
+    pub let create = #(@generic) fn (T: type) -> *fn (Allocator) -> Result(*mut T) {
+        return fn (self: Allocator) -> Result(*mut T) {
+            return switch self._create(self.context, sizeOf(T)) {
+                @Ok -> |res| (@Ok, unsafeCast(res)),
+                @Err -> |err| (@Err, err),
+            };
+        };
+    };
+
+    pub let destroy = #(@generic) fn (T: type) -> *fn (Allocator, *T) -> void  {
+        return fn (self: Allocator, ptr: *T) -> void {
+            return self._destroy(self.context, unsafeCast(ptr));
+        };
+    };
+
+    pub let alloc = #(@generic) fn (T: type) -> *fn (Allocator, usize) -> Result([]mut T) {
+        return fn (self: Allocator, count: usize) -> Result([]mut T) {
+            return switch self._alloc(self.context, count, sizeOf(T)) {
+                @Ok -> |res| (@Ok, unsafeCast(res)),
+                @Err -> |err| (@Err, err),
+            };
+        };
+    };
+
+    pub let allocSentinel = #(@generic) fn (T: type) -> *fn (Allocator, usize, T) -> Result ([]mut T) {
+        return fn (self: Allocator, count: usize, sentinel: T) -> Result([]mut T) {
+            switch self._alloc(self.context, count + 1, sizeOf(T)) {
+                @Ok -> |_mem| {
+                    let mem: []mut T = unsafeCast(_mem);
+                    mem[count] = sentinel;
+                    return (@Ok, mem[0..count]);
+                }
+                @Err -> |err| return (@Err, err);
+            }
+
+            unreachable();
+        };
+    };
+
+    pub let dealloc = #(@generic) fn (T: type) -> *fn (Allocator, []T) -> void {
+        return fn (self: Allocator, arr: []T) -> void {
+            return self._dealloc(self.context, unsafeCast(arr));
+        };
+    };
+
+    pub let realloc = #(@generic) fn (T: type) -> *fn (Allocator, []mut T, usize) -> Result([]mut T) {
+        return fn (self: Allocator, arr: []mut T, nlen: usize) -> Result([]mut T) {
+            return switch self._realloc(self.context, unsafeCast(arr), nlen, sizeOf(T)) {
+                @Ok -> |res| (@Ok, unsafeCast(res)),
+                @Err -> |err| (@Err, err),
+            };
+        };
+    };
+
+    pub let dupe = #(@generic) fn (T: type) -> *fn (Allocator, []mut T) -> Result([]mut T) {
+        return fn (self: Allocator, arr: []mut T) -> Result([]mut T) {
+            switch self.alloc(T)(arr.len) {
+                @Ok -> |mem| {
+                    std::c::memory::copy(T)(mem, arr);
+                    return (@Ok, mem);
+                }
+                @Err -> { }
+            }
+
+            return (@Err, @OutOfMemory);
+        };
+    };
+};

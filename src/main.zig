@@ -5,8 +5,10 @@ const defines = @import("core/defines.zig");
 const debug = @import("debug/debug.zig");
 const platform = @import("core/platform.zig");
 const backend = @import("codegen/backend.zig");
+const prelude = @import("core/prelude.zig");
 
 const Error = common.CompilerError;
+const Settings = common.CompilerSettings;
 const Lexer = @import("lexer/lexer.zig");
 const Parser = @import("parser/parser.zig");
 const Prepass = @import("parser/prepass.zig");
@@ -75,8 +77,17 @@ fn hiddenMain(init: std.process.Init) void {
 }
 
 fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.CompilerError!void {
+    // Compile prelude
+    var preludeLib = prelude.compile(allocator, init) catch |err| {
+        common.log.err("Failed to compile Prelude.", .{});
+        return err;
+    };
+    defer preludeLib.close();
+
+    const callbacks = try prelude.fetchCallbacks(&preludeLib);
+
     // Init Context
-    var context = try common.CompilerContext.init(allocator, init);
+    var context = try common.CompilerContext.init(allocator, init, callbacks);
     context.log.context = &context;
     errdefer context.deinit();
 
@@ -118,26 +129,26 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
         context.stats();
 
         var miterator = modules.modules.iterator();
-        _ = miterator.next();
+        //_ = miterator.next();
         while (miterator.next()) |mod| {
             mod.print(&context);
         }
 
-        common.log.info("", .{});
-        common.log.info("Resolution Map:", .{});
-        var iterator = resolved.declarations.iterator();
-        while (iterator.next()) |decl| {
-            const dataIndex = modules.modules.items(.dataIndex)[resolved.scopes.items(.module)[decl.scope]];
-            const module = modules.modules.items(.name)[resolved.scopes.items(.module)[decl.scope]];
-            common.log.info("\tFrom {s} decl {s}{s} = {d}:", .{
-                module,
-                if (decl.public) "pub " else "",
-                context.getTokens(dataIndex)
-                    .get(decl.token)
-                    .lexeme(&context, dataIndex),
-                decl.node,
-            });
-        }
+        //common.log.info("", .{});
+        //common.log.info("Resolution Map:", .{});
+        //var iterator = resolved.declarations.iterator();
+        //while (iterator.next()) |decl| {
+        //    const dataIndex = modules.modules.items(.dataIndex)[resolved.scopes.items(.module)[decl.scope]];
+        //    const module = modules.modules.items(.name)[resolved.scopes.items(.module)[decl.scope]];
+        //    common.log.info("\tFrom {s} decl {s}{s} = {d}:", .{
+        //        module,
+        //        if (decl.public) "pub " else "",
+        //        context.getTokens(dataIndex)
+        //            .get(decl.token)
+        //            .lexeme(&context, dataIndex),
+        //        decl.node,
+        //    });
+        //}
     };
 
     if (context.settings.hasFlag("--resolve-only")) {
@@ -155,13 +166,15 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
         return;
     }
 
-    const output = output: switch (context.settings.buildInfo.backend) {
-        .QBE => {
+    const output = (try backend.runPlugin(loweredIR.base(), cOut, allocator, &context)) orelse output: {
+        if (std.ascii.eqlIgnoreCase(context.settings.buildInfo.backend.toSlice(), "QBE")) {
             var jairBuilder = try backend.QBE.JAIR.Builder.fromJIR(loweredIR.base(), allocator, &typechecker);
             var jair = try jairBuilder.build();
             try jair.codegen(&context, &cOut, allocator);
             break :output try backend.QBE.compile(cOut, allocator, &context);
         }
+        common.log.err("Unknown backend: {s}", .{context.settings.buildInfo.backend.toSlice()});
+        return Error.BackendError;
     };
 
     if (context.settings.hasFlag("--run")) {
@@ -189,7 +202,7 @@ fn innerMain(allocator: std.mem.Allocator, init: std.process.Init) common.Compil
 
 const CreateDirError = std.Io.Dir.CreateDirError;
 
-fn createBuildDir(context: *common.CompilerContext) Error!std.Io.Dir {
+pub fn createBuildDir(context: *common.CompilerContext) Error!std.Io.Dir {
     std.Io.Dir.cwd().createDir(context.io, "build", .default_dir) catch |err| switch (err) {
         CreateDirError.PathAlreadyExists => { },
         else => {
@@ -201,7 +214,7 @@ fn createBuildDir(context: *common.CompilerContext) Error!std.Io.Dir {
     const buildDir = std.Io.Dir.cwd().openDir(context.io, "build", .{})
         catch return Error.IOError;
 
-    const backendName = @tagName(context.settings.buildInfo.backend);
+    const backendName = context.settings.buildInfo.backend.toSlice();
     const backendDir = context.arena.allocator().alloc(u8, backendName.len)
         catch return Error.AllocatorFailure;
     _ = std.ascii.lowerString(backendDir, backendName);

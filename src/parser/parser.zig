@@ -1,10 +1,13 @@
-// TODO: remove all temp arraylists, use scratch
+// @TODO Allow scoping on arbitrary expressions.
+
+// @TODO: remove all temp arraylists, use scratch
 
 const std = @import("std");
 const common = @import("../core/common.zig");
 const Lexer = @import("../lexer/lexer.zig");
 const collections = @import("../util/collections.zig");
 const defines = @import("../core/defines.zig");
+const Settings = common.CompilerSettings;
 
 const Error = common.CompilerError;
 const Allocator = std.mem.Allocator;
@@ -170,9 +173,220 @@ pub const Stats = struct {
     functions: u32 = 0,
 };
 
+pub const ParseStatus = enum(u32) {
+    Pass,
+    Handled,
+    Err,
+};
+
+pub const TokenInfo = extern struct {
+    type: u8,
+    start: defines.Offset,
+    end: defines.Offset,
+};
+
+pub const ParserHost = extern struct {
+    ctx: *anyopaque,
+    allocator: *const Settings.HostAllocator,
+    source: Settings.ExternSlice(u8),
+    fileName: Settings.ExternSlice(u8),
+    tokenCount: defines.Offset,
+    current: defines.Offset,
+    isAtEnd: *const fn (*anyopaque) callconv(.c) bool,
+    peek: *const fn (*anyopaque) callconv(.c) defines.TokenPtr,
+    previous: *const fn (*anyopaque) callconv(.c) defines.TokenPtr,
+    advance: *const fn (*anyopaque) callconv(.c) defines.TokenPtr,
+    check: *const fn (*anyopaque, u8) callconv(.c) bool,
+    match: *const fn (*anyopaque, u8) callconv(.c) bool,
+    consume: *const fn (*anyopaque, u8, Settings.ExternSlice(u8)) callconv(.c) defines.TokenPtr,
+    getToken: *const fn (*anyopaque, defines.TokenPtr, *TokenInfo) callconv(.c) bool,
+    lexeme: *const fn (*anyopaque, defines.TokenPtr) callconv(.c) Settings.ExternSlice(u8),
+    report: *const fn (*anyopaque, Settings.ExternSlice(u8), defines.TokenPtr) callconv(.c) void,
+    parseStatement: *const fn (*anyopaque, *defines.StatementPtr) callconv(.c) bool,
+    parseStatementDefault: *const fn (*anyopaque, *defines.StatementPtr) callconv(.c) bool,
+    parseExpression: *const fn (*anyopaque, *defines.ExpressionPtr) callconv(.c) bool,
+    parseExpressionDefault: *const fn (*anyopaque, *defines.ExpressionPtr) callconv(.c) bool,
+    addExtra: *const fn (*anyopaque, Settings.ExternSlice(defines.OpaquePtr)) callconv(.c) defines.OpaquePtr,
+    addExpr: *const fn (*anyopaque, u32, defines.OpaquePtr) callconv(.c) defines.ExpressionPtr,
+    addStmt: *const fn (*anyopaque, u32, defines.OpaquePtr) callconv(.c) defines.StatementPtr,
+    internToken: *const fn (*anyopaque, Settings.ExternSlice(u8)) callconv(.c) defines.TokenPtr,
+    ensureImport: *const fn (*anyopaque, Settings.ExternSlice(u8)) callconv(.c) bool,
+};
+
+const HostCallbacks = struct {
+    fn fromCtx(ctx: *anyopaque) *Parser {
+        return @ptrCast(@alignCast(ctx));
+    }
+
+    fn isAtEnd(ctx: *anyopaque) callconv(.c) bool {
+        return fromCtx(ctx).isAtEnd();
+    }
+
+    fn peek(ctx: *anyopaque) callconv(.c) defines.TokenPtr {
+        return fromCtx(ctx).peek();
+    }
+
+    fn previous(ctx: *anyopaque) callconv(.c) defines.TokenPtr {
+        return fromCtx(ctx).previous();
+    }
+
+    fn advance(ctx: *anyopaque) callconv(.c) defines.TokenPtr {
+        return fromCtx(ctx).advance();
+    }
+
+    fn check(ctx: *anyopaque, tokenType: u8) callconv(.c) bool {
+        const tag = std.enums.fromInt(Lexer.TokenType, tokenType) orelse return false;
+        return fromCtx(ctx).check(tag);
+    }
+
+    fn match(ctx: *anyopaque, tokenType: u8) callconv(.c) bool {
+        const self = fromCtx(ctx);
+        const tag = std.enums.fromInt(Lexer.TokenType, tokenType) orelse return false;
+        if (self.check(tag)) {
+            _ = self.advance();
+            return true;
+        }
+        return false;
+    }
+
+    fn consume(ctx: *anyopaque, tokenType: u8, msg: Settings.ExternSlice(u8)) callconv(.c) defines.TokenPtr {
+        const self = fromCtx(ctx);
+        const tag = std.enums.fromInt(Lexer.TokenType, tokenType) orelse return 0;
+        if (self.check(tag)) return self.advance();
+        HostCallbacks.report(ctx, msg, self.peek());
+        return 0;
+    }
+
+    fn getToken(ctx: *anyopaque, idx: defines.TokenPtr, out: *TokenInfo) callconv(.c) bool {
+        const self = fromCtx(ctx);
+        if (idx >= self.tokens.len) return false;
+        const tok = self.tokens.get(idx);
+        out.* = .{
+            .type = @intFromEnum(tok.type),
+            .start = tok.start,
+            .end = tok.end,
+        };
+        return true;
+    }
+
+    fn lexeme(ctx: *anyopaque, idx: defines.TokenPtr) callconv(.c) Settings.ExternSlice(u8) {
+        const self = fromCtx(ctx);
+        if (idx >= self.tokens.len) return Settings.ExternSlice(u8).from(&.{});
+        const tok = self.tokens.get(idx);
+        return Settings.ExternSlice(u8).from(tok.lexeme(self.context, self.file));
+    }
+
+    fn report(ctx: *anyopaque, msg: Settings.ExternSlice(u8), tokIdx: defines.TokenPtr) callconv(.c) void {
+        const self = fromCtx(ctx);
+        const idx = if (tokIdx < self.tokens.len) tokIdx else self.peek();
+        const errToken = self.tokens.get(idx);
+        const pos = errToken.position(self.context, self.file);
+        common.log.err("{s}", .{msg.toSlice()});
+        common.log.err("...." ++ " In {s} {d}:{d}", .{self.context.getFileName(self.file), pos.line, pos.column});
+        errToken.printLocation(self.allocator(), self.context, self.file, pos, true);
+    }
+
+    fn parseStatement(ctx: *anyopaque, out: *defines.StatementPtr) callconv(.c) bool {
+        const self = fromCtx(ctx);
+        out.* = self.statement() catch return false;
+        return true;
+    }
+
+    fn parseStatementDefault(ctx: *anyopaque, out: *defines.StatementPtr) callconv(.c) bool {
+        const self = fromCtx(ctx);
+        const prev = self.skipStmtPlugin;
+        self.skipStmtPlugin = true;
+        defer self.skipStmtPlugin = prev;
+        out.* = self.statement() catch return false;
+        return true;
+    }
+
+    fn parseExpression(ctx: *anyopaque, out: *defines.ExpressionPtr) callconv(.c) bool {
+        const self = fromCtx(ctx);
+        out.* = self.expression() catch return false;
+        return true;
+    }
+
+    fn parseExpressionDefault(ctx: *anyopaque, out: *defines.ExpressionPtr) callconv(.c) bool {
+        const self = fromCtx(ctx);
+        const prev = self.skipExprPlugin;
+        self.skipExprPlugin = true;
+        defer self.skipExprPlugin = prev;
+        out.* = self.expression() catch return false;
+        return true;
+    }
+
+    fn addExtra(ctx: *anyopaque, items: Settings.ExternSlice(defines.OpaquePtr)) callconv(.c) defines.OpaquePtr {
+        const self = fromCtx(ctx);
+        const start: defines.OpaquePtr = @intCast(self.extra.items.len);
+        self.extra.appendSlice(self.allocator(), items.toSlice()) catch return 0;
+        return start;
+    }
+
+    fn addExpr(ctx: *anyopaque, exprType: u32, value: defines.OpaquePtr) callconv(.c) defines.ExpressionPtr {
+        const self = fromCtx(ctx);
+        const tag = std.enums.fromInt(Expression.Type, exprType) orelse return 0;
+        const ptr = self.alloc(Expression) catch return 0;
+        self.expressionMap.set(ptr, .{
+            .type = tag,
+            .value = value,
+        });
+        return ptr;
+    }
+
+    fn addStmt(ctx: *anyopaque, stmtType: u32, value: defines.OpaquePtr) callconv(.c) defines.StatementPtr {
+        const self = fromCtx(ctx);
+        const tag = std.enums.fromInt(Statement.Type, stmtType) orelse return 0;
+        const ptr = self.alloc(Statement) catch return 0;
+        self.statementMap.set(ptr, .{
+            .type = tag,
+            .value = value,
+        });
+        return ptr;
+    }
+
+    fn internToken(ctx: *anyopaque, text: Settings.ExternSlice(u8)) callconv(.c) defines.TokenPtr {
+        const self = fromCtx(ctx);
+        const tokIdx = self.context.appendSyntheticToken(self.file, self.tokensPtr, .Identifier, text.toSlice()) catch return 0;
+        self.tokens = self.context.getTokens(self.tokensPtr);
+        return tokIdx;
+    }
+
+    fn ensureImport(ctx: *anyopaque, moduleName: Settings.ExternSlice(u8)) callconv(.c) bool {
+        const self = fromCtx(ctx);
+        const name = moduleName.toSlice();
+        const fileName = self.context.getFileName(self.file);
+        if (std.mem.eql(u8, fileName, "prelude.cole") or std.mem.indexOf(u8, fileName, "/std/") != null or std.mem.startsWith(u8, fileName, "std/")) {
+            return true;
+        }
+        for (self.statementMask.items) |stmtPtr| {
+            const stmt = self.statementMap.get(stmtPtr);
+            if (stmt.type != .Import) continue;
+            const modExpr = self.extra.items[stmt.value];
+            if (self.expressionMap.items(.type)[modExpr] != .Identifier) continue;
+            const tok = self.expressionMap.items(.value)[modExpr];
+            if (std.mem.eql(u8, self.tokens.get(tok).lexeme(self.context, self.file), name)) {
+                return true;
+            }
+        }
+        const tok = internToken(ctx, moduleName);
+        if (tok == 0) return false;
+        const modExpr = self.alloc(Expression) catch return false;
+        self.expressionMap.set(modExpr, .{ .type = .Identifier, .value = tok });
+        const start: defines.OpaquePtr = @intCast(self.extra.items.len);
+        self.extra.append(self.allocator(), modExpr) catch return false;
+        self.extra.append(self.allocator(), 0) catch return false;
+        const impStmt = self.alloc(Statement) catch return false;
+        self.statementMap.set(impStmt, .{ .type = .Import, .value = start });
+        self.statementMask.insert(self.allocator(), 0, impStmt) catch return false;
+        return true;
+    }
+};
+
 const Parser = @This();
 
 tokens: *const Lexer.TokenList.Slice,
+tokensPtr: defines.TokenListPtr,
 current: defines.TokenPtr,
 
 arena: std.heap.ArenaAllocator,
@@ -188,6 +402,8 @@ scratch: std.ArrayList(defines.OpaquePtr),
 
 file: defines.FilePtr,
 context: *common.CompilerContext,
+skipStmtPlugin: bool = false,
+skipExprPlugin: bool = false,
 
 // expression/statement counts are already stored in the Context.
 /// In debug mode, stores counts for each expression/statement type.
@@ -209,6 +425,7 @@ pub fn init(base: Allocator, context: *common.CompilerContext, tokensPtr: define
         .file = tokens.items(.start)[0],
         .context = context,
         .tokens = tokens,
+        .tokensPtr = tokensPtr,
         .current = 1,
         .arena = arena,
         .stats = .{ }
@@ -271,10 +488,53 @@ pub fn parse(self: *Parser) common.CompilerError!defines.ASTPtr {
 // Statements
 //
 
+fn makeHost(self: *Parser, hostAlloc: *const Settings.HostAllocator) ParserHost {
+    return ParserHost{
+        .ctx = @ptrCast(self),
+        .allocator = hostAlloc,
+        .source = Settings.ExternSlice(u8).from(self.context.getFile(self.file)),
+        .fileName = Settings.ExternSlice(u8).from(self.context.getFileName(self.file)),
+        .tokenCount = @intCast(self.tokens.len),
+        .current = self.current,
+        .isAtEnd = HostCallbacks.isAtEnd,
+        .peek = HostCallbacks.peek,
+        .previous = HostCallbacks.previous,
+        .advance = HostCallbacks.advance,
+        .check = HostCallbacks.check,
+        .match = HostCallbacks.match,
+        .consume = HostCallbacks.consume,
+        .getToken = HostCallbacks.getToken,
+        .lexeme = HostCallbacks.lexeme,
+        .report = HostCallbacks.report,
+        .parseStatement = HostCallbacks.parseStatement,
+        .parseStatementDefault = HostCallbacks.parseStatementDefault,
+        .parseExpression = HostCallbacks.parseExpression,
+        .parseExpressionDefault = HostCallbacks.parseExpressionDefault,
+        .addExtra = HostCallbacks.addExtra,
+        .addExpr = HostCallbacks.addExpr,
+        .addStmt = HostCallbacks.addStmt,
+        .internToken = HostCallbacks.internToken,
+        .ensureImport = HostCallbacks.ensureImport,
+    };
+}
+
 fn statement(self: *Parser) StatementResult {
     if (self.isAtEnd()) {
         self.report("Unexpected EOF. Expected a statement.", .{});
         return Error.MissingStatement;
+    }
+
+    if (!self.skipStmtPlugin) {
+        const saved = self.current;
+        var alc = self.allocator();
+        var hostAlloc = Settings.HostAllocator.init(&alc);
+        const host = self.makeHost(&hostAlloc);
+        var out: defines.StatementPtr = 0;
+        switch (self.context.callbacks.parseStatementPlugin(&host, &out)) {
+            .Handled => return out,
+            .Err => return Error.InvalidToken,
+            .Pass => self.current = saved,
+        }
     }
 
     return switch (self.tokens.items(.type)[self.advance()]) {
@@ -649,6 +909,18 @@ fn assignment(self: *Parser) ExpressionResult {
 }
 
 fn ifExpression(self: *Parser) ExpressionResult {
+    if (!self.skipExprPlugin) {
+        const saved = self.current;
+        var alc = self.allocator();
+        var hostAlloc = Settings.HostAllocator.init(&alc);
+        const host = self.makeHost(&hostAlloc);
+        var out: defines.ExpressionPtr = 0;
+        switch (self.context.callbacks.parseExpressionPlugin(&host, &out)) {
+            .Handled => return out,
+            .Err => return Error.InvalidToken,
+            .Pass => self.current = saved,
+        }
+    }
     if (!self.match(&.{.If})) {
         return self.switchExpression();
     }
@@ -1085,7 +1357,7 @@ fn structDefinition(self: *Parser) ExpressionResult {
     // Check unionDefinition for details.
     // TODO: Fix this. Maybe two loops using scratch would be better...
     var fieldList = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
-    var definitions = collections.ReverseStackArray(defines.OpaquePtr, defines.subscopeMax).init();
+    var definitions = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
 
     while (!self.check(.RBrace)) {
         switch (self.tokens.items(.type)[self.peek()]) {
@@ -1094,7 +1366,7 @@ fn structDefinition(self: *Parser) ExpressionResult {
                 switch (self.tokens.items(.type)[self.peek()]) {
                     .Let => {
                         _ = self.advance();
-                        try definitions.append(try self.variable(true));
+                        try definitions.push(try self.variable(true));
                     },
                     else => {
                         _ = self.advance();
@@ -1105,7 +1377,7 @@ fn structDefinition(self: *Parser) ExpressionResult {
             },
             .Let => {
                 _ = self.advance();
-                try definitions.append(try self.variable(false));
+                try definitions.push(try self.variable(false));
             },
             .Identifier => {
                 try fieldList.push(try self.variableSignature(false, true, true));
@@ -1145,7 +1417,7 @@ fn enumDefinition(self: *Parser) ExpressionResult {
     // Check unionDefinition for details.
     // TODO: Fix this.
     var variablesTmp = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
-    var definitions = collections.ReverseStackArray(defines.OpaquePtr, defines.subscopeMax).init();
+    var definitions = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
 
     while (!self.check(.RBrace)) {
         switch (self.tokens.items(.type)[self.peek()]) {
@@ -1154,7 +1426,7 @@ fn enumDefinition(self: *Parser) ExpressionResult {
                 switch (self.tokens.items(.type)[self.peek()]) {
                     .Let => {
                         _ = self.advance();
-                        try definitions.append(try self.variable(true));
+                        try definitions.push(try self.variable(true));
                     },
                     else => {
                         _ = self.advance();
@@ -1165,7 +1437,7 @@ fn enumDefinition(self: *Parser) ExpressionResult {
             },
             .Let => {
                 _ = self.advance();
-                try definitions.append(try self.variable(false));
+                try definitions.push(try self.variable(false));
             },
             .Identifier => {
                 const start: u32 = @intCast(self.extra.items.len);
@@ -1236,7 +1508,7 @@ fn unionDefinition(self: *Parser) ExpressionResult {
     // Fixed buffer for temporary fix.
     // @TODO: fix this
     var variablesTmp = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
-    var definitions = collections.ReverseStackArray(defines.OpaquePtr, defines.subscopeMax).init();
+    var definitions = collections.StaticStack(defines.OpaquePtr, defines.subscopeMax){};
 
     while (!self.check(.RBrace)) {
         switch (self.tokens.items(.type)[self.peek()]) {
@@ -1245,7 +1517,7 @@ fn unionDefinition(self: *Parser) ExpressionResult {
                 switch (self.tokens.items(.type)[self.peek()]) {
                     .Let => {
                         _ = self.advance();
-                        try definitions.append(try self.variable(true));
+                        try definitions.push(try self.variable(true));
                     },
                     else => {
                         self.report("Expected a definition after 'pub' specifier.", .{});
@@ -1255,7 +1527,7 @@ fn unionDefinition(self: *Parser) ExpressionResult {
             },
             .Let => {
                 _ = self.advance();
-                try definitions.append(try self.variable(false));
+                try definitions.push(try self.variable(false));
             },
             .Identifier => {
                 try variablesTmp.push(try self.variableSignature(true, true, false));
@@ -1352,6 +1624,7 @@ fn typeExpression(self: *Parser) ExpressionResult {
                     .type = .PointerType,
                     .value = res,
                 });
+                
                 return expr;
             },
         .LBracket => {

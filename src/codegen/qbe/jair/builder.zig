@@ -47,6 +47,7 @@ constants: Constants,
 constMap: collections.HashMap(JIR.Constant.Ptr, JAIR.Constant.Ptr),
 flags: FlagMap,
 symbolNameMap: collections.HashMap(defines.StringPtr, defines.StringPtr),
+externs: std.StringHashMapUnmanaged(void) = .empty,
 
 pub fn fromJIR(jir: JIR.Base, allocator: Allocator, typechecker: *Typechecker) Error!Builder {
     var typeMap = collections.HashMap(TypeID, TypeID).empty;
@@ -99,6 +100,21 @@ pub fn fromJIR(jir: JIR.Base, allocator: Allocator, typechecker: *Typechecker) E
 }
 
 pub fn build(self: *Builder) Error!JAIR {
+    if (self.typechecker.context.settings.buildInfo.target == .Executable) {
+        const expectedEntryType = comptime Comptime.Folder.Builtin.Type("[]u8") + 1;
+        for (0..self.jir.functions.len) |fnIdx| {
+            const func = self.jir.functions.get(@intCast(fnIdx));
+            if (!std.mem.eql(u8, self.jir.strings[func.name], "root::main")) continue;
+            if (func.signature != expectedEntryType) {
+                self.typechecker.report("Unexpected type of entry point 'main' for QBE backend. Expected '*fn ([][]u8) -> i32'.", .{});
+                return Error.TypeMismatch;
+            }
+            break;
+        }
+    }
+
+    try self.collectExterns();
+
     for (0..self.jir.types.len) |id| {
         _ = try self.convertType(@intCast(id));
     }
@@ -166,7 +182,25 @@ pub fn build(self: *Builder) Error!JAIR {
         .keyNodes = self.keyNodes.toOwnedSlice(self.allocator) catch return Error.AllocatorFailure,
         .constants = self.constants.toOwnedSlice(),
         .typeNames = typeNames,
+        .externs = self.externs,
     };
+}
+
+fn collectExterns(self: *Builder) Error!void {
+    for (self.jir.keyNodes) |nodePtr| {
+        if (!self.jir.hasMetadata(nodePtr, "@extern")) continue;
+
+        const n = self.jir.nodes.get(nodePtr);
+        const source: defines.StringPtr = switch (n.type) {
+            .FunctionDef => self.jir.functions.get(self.jir.data[n.value + 1]).name,
+            .VariableDef => if (self.jir.data[n.value] == 1) self.jir.data[n.value + 1] else continue,
+            else => continue,
+        };
+
+        const name = try self.mangleSymbol(source);
+        self.externs.put(self.allocator, self.strings.items[name], {})
+            catch return Error.AllocatorFailure;
+    }
 }
 
 fn createJAIR(self: *Builder, nodePtr: JAIR.Ptr) Error!JAIR.Ptr {
@@ -201,14 +235,14 @@ fn createJAIR(self: *Builder, nodePtr: JAIR.Ptr) Error!JAIR.Ptr {
         .Xor => try self.commonBinary(.Xor, node.value),
         .Discard => try self.createJAIR(node.value),
         .Ternary => try self.phi(node.value),
-        .Identifier => try self.identifier(node.value),
+        .Identifier => try self.identifier(nodePtr),
         .Assignment => try self.assignment(node.value),
-        .Call => try self.call(node.value),
-        .Dereference => try self.dereference(node.value),
+        .Call => try self.call(nodePtr),
+        .Dereference => try self.dereference(nodePtr),
         .Reference => try self.reference(node.value),
         .Dot => try self.dot(node.value),
         .StatementExpr => try self.stmtExpr(node.value),
-        .Construction => try self.construct(node.value),
+        .Construction => try self.construct(nodePtr),
         .VariableDef => try self.variableDef(nodePtr),
 
         .Exit, .TypeDef => res: {
@@ -236,16 +270,16 @@ fn createJAIR(self: *Builder, nodePtr: JAIR.Ptr) Error!JAIR.Ptr {
 
 fn variableDef(self: *Builder, nodePtr: JIR.Ptr) Error!JAIR.Ptr {
     const value = self.jir.nodes.get(nodePtr).value;
-    const typeID = try self.convertType(self.jir.data[value + 1]);
-    const isUndef = self.jir.data[value + 3] == 1;
-    const init = if (isUndef) 0 else try self.createJAIR(self.jir.data[value + 4]);
+    const typeID = try self.convertType(self.jir.nodeTypes[nodePtr]);
+    const isUndef = self.jir.data[value + 2] == 1;
+    const init = if (isUndef) 0 else try self.createJAIR(self.jir.data[value + 3]);
 
     const topLevel = self.jir.data[value] == 1;
 
     const name = if (topLevel)
-        try self.mangleSymbol(self.jir.data[value + 2])
+        try self.mangleSymbol(self.jir.data[value + 1])
     else
-        self.jir.data[value + 2];
+        self.jir.data[value + 1];
 
     const start: u32 = @intCast(self.data.items.len);
     self.data.appendSlice(self.allocator, &.{
@@ -262,15 +296,16 @@ fn variableDef(self: *Builder, nodePtr: JIR.Ptr) Error!JAIR.Ptr {
     return res;
 }
 
-fn construct(self: *Builder, value: defines.Offset) Error!JAIR.Ptr {
-    const typeID = try self.convertType(self.jir.data[value]);
-    const argsLen = self.jir.data[value + 1];
+fn construct(self: *Builder, nodePtr: JIR.Ptr) Error!JAIR.Ptr {
+    const value = self.jir.nodes.get(nodePtr).value;
+    const typeID = try self.convertType(self.jir.nodeTypes[nodePtr]);
+    const argsLen = self.jir.data[value];
 
     const start: u32 = @intCast(self.data.items.len);
     _ = self.data.addManyAsSlice(self.allocator, argsLen + 1) catch return Error.AllocatorFailure;
     self.data.items[start] = argsLen;
     for (0..argsLen) |idx| {
-        const res = try self.createJAIR(self.jir.data[value + 2 + idx]);
+        const res = try self.createJAIR(self.jir.data[value + 1 + idx]);
         self.data.items[start + 1 + idx] = res;
     }
 
@@ -344,7 +379,7 @@ fn dot(self: *Builder, value: defines.Offset) Error!JAIR.Ptr {
             break :blk FieldLayout{
                 .offset = if (isLen) 8 else 0,
                 .type = if (isLen)
-                    comptime Comptime.Folder.Builtin.Type("u32")
+                    comptime Comptime.Folder.Builtin.Type("usize")
                 else
                     comptime Comptime.Folder.Builtin.Type("usize"),
             };
@@ -422,16 +457,17 @@ fn reference(self: *Builder, ptr: JIR.Ptr) Error!JAIR.Ptr {
     return res;
 }
 
-fn dereference(self: *Builder, value: defines.Offset) Error!JAIR.Ptr {
+fn dereference(self: *Builder, nodePtr: JIR.Ptr) Error!JAIR.Ptr {
+    const exprPtr = self.jir.nodes.get(nodePtr).value;
     const lvalue = @intFromBool(self.getFlag(.LValue));
 
     const expr = expr: {
         const prev = self.setFlag(.LValue, false);
         defer _ = self.setFlag(.LValue, prev);
-        break :expr try self.createJAIR(self.jir.data[value]);
+        break :expr try self.createJAIR(exprPtr);
     };
 
-    const typeID = try self.convertType(self.jir.types.get(self.jir.data[value + 1]).Pointer.child);
+    const typeID = try self.convertType(self.jir.types.get(self.jir.nodeTypes[nodePtr]).Pointer.child);
 
     const start: u32 = @intCast(self.data.items.len);
     self.data.append(self.allocator, lvalue) catch return Error.AllocatorFailure;
@@ -446,25 +482,27 @@ fn dereference(self: *Builder, value: defines.Offset) Error!JAIR.Ptr {
     return res;
 }
 
-fn call(self: *Builder, value: defines.Offset) Error!JAIR.Ptr {
-    const func = self.jir.data[value + 2];
-    const len = self.jir.data[value + 3];
+fn call(self: *Builder, nodePtr: JIR.Ptr) Error!JAIR.Ptr {
+    const value = self.jir.nodes.get(nodePtr).value;
+    const retType = try self.convertType(self.jir.nodeTypes[nodePtr]);
+    const func = self.jir.data[value + 1];
+    const len = self.jir.data[value + 2];
 
     const start: u32 = @intCast(self.data.items.len);
     _ = self.data.addManyAsSlice(self.allocator, len + 3) catch return Error.AllocatorFailure;
-    self.data.items[start] = try self.convertType(self.jir.data[value]);
+    self.data.items[start] = retType;
     const funcExpr = try self.createJAIR(func);
     self.data.items[start + 1] = funcExpr;
     self.data.items[start + 2] = len;
 
     for (0..len) |idx| {
-        const arg = try self.createJAIR(self.jir.data[value + 4 + idx]);
+        const arg = try self.createJAIR(self.jir.data[value + 3 + idx]);
         self.data.items[start + 3 + idx] = arg;
     }
 
     const res = self.nodes.addOne(self.allocator) catch return Error.AllocatorFailure;
     self.nodes.set(res, .{
-        .type = try self.convertType(self.jir.data[value]),
+        .type = retType,
         .kind = .Call,
         .value = start,
     });
@@ -493,8 +531,10 @@ fn assignment(self: *Builder, value: defines.Offset) Error!JAIR.Ptr {
     return res;
 }
 
-fn identifier(self: *Builder, value: defines.Offset) Error!JAIR.Ptr {
-    const valueType = try self.convertType(self.jir.data[value + 2]);
+fn identifier(self: *Builder, nodePtr: JIR.Ptr) Error!JAIR.Ptr {
+    const value = self.jir.nodes.get(nodePtr).value;
+    const rawType = self.jir.nodeTypes[nodePtr];
+    const valueType = try self.convertType(rawType);
 
     const rawName = self.jir.data[value];
     const topLevel = self.jir.data[value + 1];
@@ -508,7 +548,7 @@ fn identifier(self: *Builder, value: defines.Offset) Error!JAIR.Ptr {
     self.data.append(self.allocator, name) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, topLevel) catch return Error.AllocatorFailure;
     self.data.append(self.allocator, @intFromBool(self.getFlag(.LValue))) catch return Error.AllocatorFailure;
-    self.data.append(self.allocator, @intFromBool(self.jir.types.get(self.jir.data[value + 2]) == .Function)) catch return Error.AllocatorFailure;
+    self.data.append(self.allocator, @intFromBool(self.jir.types.get(rawType) == .Function)) catch return Error.AllocatorFailure;
 
     const res = self.nodes.addOne(self.allocator) catch return Error.AllocatorFailure;
     self.nodes.set(res, .{
@@ -858,11 +898,11 @@ fn convertConstant(self: *Builder, constant: JIR.Constant.Ptr) Error!JAIR.Consta
             .c_char => |integer| .{ .Byte = .{ @bitCast(integer), true } },
             .c_uchar => |integer| .{ .Byte = .{ @bitCast(integer), false } },
             .c_long => |integer|
-                if (comptime self.typechecker.context.settings.buildInfo.platform == .Windows) .{ .Word = .{ @bitCast(integer), true } }
+                if (comptime @import("builtin").target.os.tag == .windows) .{ .Word = .{ @bitCast(integer), true } }
                 else .{ .Long = .{ @bitCast(integer), true } },
 
             .c_ulong => |integer|
-                if (comptime self.typechecker.context.settings.buildInfo.platform == .Windows) .{ .Word = .{ @bitCast(integer), false } }
+                if (comptime @import("builtin").target.os.tag == .windows) .{ .Word = .{ @bitCast(integer), false } }
                 else .{ .Long = .{ @bitCast(integer), false } },
             .c_size => |integer| .{ .Long = .{ @bitCast(integer), true } },
             .c_short => |integer| .{ .Half = .{ @bitCast(integer), true } },
@@ -1080,7 +1120,7 @@ fn convertType(self: *Builder, id: TypeID) Error!TypeID {
                 .fields = fields: {
                     const fields = self.allocator.alloc(TypeID, 2) catch return Error.AllocatorFailure;
                     fields[0] = try self.convertType(comptime Comptime.Folder.Builtin.Type("usize"));
-                    fields[1] = try self.convertType(comptime Comptime.Folder.Builtin.Type("u32"));
+                    fields[1] = try self.convertType(comptime Comptime.Folder.Builtin.Type("usize"));
                     break :fields fields;
                 },
             } } },

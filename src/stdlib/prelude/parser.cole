@@ -1,0 +1,10 @@
+import prelude::types as Types;
+import std::string as String;
+
+pub let parseStatement = fn (host: *Types::ParserHost, out: *mut u32) -> Types::ParseStatus {
+    return @Pass;
+};
+
+pub let parseExpression = fn (host: *Types::ParserHost, out: *mut u32) -> Types::ParseStatus {
+    return @Pass;
+};
