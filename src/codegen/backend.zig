@@ -1,6 +1,8 @@
 pub const JIR = @import("c/jir.zig");
 pub const QBE = @import("qbe/backend.zig");
 
+const Settings = @import("../core/settings.zig");
+
 pub const BackendHost = extern struct {
     ctx: *anyopaque,
     allocator: *const Settings.HostAllocator,
@@ -38,25 +40,6 @@ pub const BackendHost = extern struct {
     writeOutput: *const fn (*anyopaque, Settings.ExternSlice(u8)) callconv(.c) bool,
     closeOutput: *const fn (*anyopaque, *Settings.ExternSlice(u8)) callconv(.c) bool,
     report: *const fn (*anyopaque, Settings.ExternSlice(u8)) callconv(.c) void,
-};
-
-pub const BackendHost = struct {
-    ctx: *anyopaque,
-    allocator: *const Settings.HostAllocator,
-    strings: Settings.ExternSlice(Settings.ExternSlice(const u8)),
-    _typeName: *const fn (*anyopaque, u32) Settings.ExternSlice(const u8),
-    constants: Constant.List,
-    functions: Function.List,
-    nodes: Node.List.Slice,
-    nodeTypes: []const TypeID,
-    metadata: Builder.MetadataMap,
-    typeToJirMap: collections.HashMap(TypeID, Ptr),
-    topLevelAsms: std.ArrayList(defines.StringPtr).Slice,
-    keyNodes: []const Ptr,
-    data: []const u32,
-    allocator: Allocator = undefined,
-    context: *const Context,
-    indent: u32 = 0,
 };
 
 pub const LexerHost = extern struct {
