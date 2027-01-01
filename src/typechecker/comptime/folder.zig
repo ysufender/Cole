@@ -4381,147 +4381,64 @@ pub const builtinTypes = [_]struct {
     info: TypeInfo,
 }{
     // u32
-    .{ .name = "u32", .info = .{ .Integer = .{
-        .mutable = false,
-        .size = 32,
-        .signed = false,
-    } } },
+    .{ .name = "u32", .info = .{ .Integer = .{.mutable = false, .size = 32, .signed = false,} } },
     // i32
-    .{ .name = "i32", .info = .{ .Integer = .{
-        .mutable = false,
-        .size = 32,
-        .signed = true,
-    } } },
+    .{ .name = "i32", .info = .{ .Integer = .{.mutable = false, .size = 32, .signed = true,} } },
     // u8
-    .{ .name = "u8", .info = .{ .Integer = .{
-        .mutable = false,
-        .size = 8,
-        .signed = false,
-    } } },
+    .{ .name = "u8", .info = .{ .Integer = .{.mutable = false, .size = 8, .signed = false,} } },
     // i8
-    .{ .name = "i8", .info = .{ .Integer = .{
-        .mutable = false,
-        .size = 8,
-        .signed = true,
-    } } },
+    .{ .name = "i8", .info = .{ .Integer = .{.mutable = false, .size = 8, .signed = true,} } },
     // bool
     .{ .name = "bool", .info = .{ .Bool = false } },
     // c_int
-    .{
-        .name = "c_int",
-        .info = .{ .CInt = false },
-    },
+    .{.name = "c_int", .info = .{ .CInt = false },},
     // c_uint
-    .{
-        .name = "c_uint",
-        .info = .{ .CUInt = false },
-    },
+    .{.name = "c_uint", .info = .{ .CUInt = false },},
     // c_char
-    .{
-        .name = "c_char",
-        .info = .{ .CChar = false },
-    },
+    .{.name = "c_char", .info = .{ .CChar = false },},
     // c_uchar
-    .{
-        .name = "c_uchar",
-        .info = .{ .CUChar = false },
-    },
-    .{
-        .name = "f64",
-        .info = .{ .Float = .{
-            .mutable = false,
-            .size = 64,
-        } },
-    },
+    .{.name = "c_uchar", .info = .{ .CUChar = false },},
+    .{.name = "f64", .info = .{ .Float = .{.mutable = false, .size = 64,} },},
     // c_long
-    .{
-        .name = "c_long",
-        .info = .{ .CLong = false },
-    },
+    .{.name = "c_long", .info = .{ .CLong = false },},
     // c_ulong
-    .{
-        .name = "c_ulong",
-        .info = .{ .CULong = false },
-    },
+    .{.name = "c_ulong", .info = .{ .CULong = false },},
     // c_short
-    .{
-        .name = "c_short",
-        .info = .{ .CShort = false },
-    },
+    .{.name = "c_short", .info = .{ .CShort = false },},
     // c_ushort
-    .{
-        .name = "c_ushort",
-        .info = .{ .CUShort = false },
-    },
+    .{.name = "c_ushort", .info = .{ .CUShort = false },},
     // c_size
-    .{
-        .name = "c_size",
-        .info = .{ .CSize = false },
-    },
+    .{.name = "c_size", .info = .{ .CSize = false },},
     // usize
-    .{ .name = "usize", .info = .{ .Integer = .{
-        .mutable = false,
-        .size = @bitSizeOf(usize),
-        .signed = false,
-    } } },
+    .{ .name = "usize", .info = .{ .Integer = .{.mutable = false, .size = @bitSizeOf(usize), .signed = false,} } },
     // isize
-    .{ .name = "isize", .info = .{ .Integer = .{
-        .mutable = false,
-        .size = @bitSizeOf(isize),
-        .signed = true,
-    } } },
-    .{ .name = "f32", .info = .{ .Float = .{
-        .mutable = false,
-        .size = 32,
-    } } },
+    .{ .name = "isize", .info = .{ .Integer = .{.mutable = false, .size = @bitSizeOf(isize), .signed = true,} } },
+    .{ .name = "f32", .info = .{ .Float = .{.mutable = false, .size = 32,} } },
     // void
-    .{ .name = "void", .info = .{
-        .Void = false,
-    } },
+    .{ .name = "void", .info = .{.Void = false,} },
     // comptime int
-    .{ .name = "comptime_int", .info = .{
-        .ComptimeInt = {},
-    } },
+    .{ .name = "comptime_int", .info = .{.ComptimeInt = {},} },
     // comptime float
-    .{ .name = "comptime_float", .info = .{
-        .ComptimeFloat = {},
-    } },
+    .{ .name = "comptime_float", .info = .{.ComptimeFloat = {},} },
     // type
-    .{ .name = "type", .info = .{
-        .Type = {},
-    } },
+    .{ .name = "type", .info = .{.Type = {},} },
     // noreturn
-    .{ .name = "noreturn", .info = .{
-        .Noreturn = {},
-    } },
+    .{ .name = "noreturn", .info = .{.Noreturn = {},} },
     // enum literal
     .{ .name = "enum_literal", .info = .{ .EnumLiteral = {} } },
     // any
     .{ .name = "any", .info = .{ .Any = false } },
 
     // mut u32
-    .{ .name = "mut u32", .info = .{ .Integer = .{
-        .mutable = true,
-        .size = 32,
-        .signed = false,
-    } } },
+    .{ .name = "mut u32", .info = .{ .Integer = .{.mutable = true, .size = 32, .signed = false,} } },
     // mut any
     .{ .name = "mut any", .info = .{ .Any = true } },
     // __incomplete
     .{ .name = "__incomplete", .info = .{ .Struct = .{ .mutable = false, .name = Resolver.BuiltinIndex("any") + 2, .fields = &.{}, .definitions = &.{}, .scope = 0, .isTuple = false, .expr = 0, .source = 0 } } },
     // __builtin_metadata
-    .{ .name = "__builtin_metadata", .info = .{ .Enum = .{ .mutable = false, .name = Resolver.BuiltinIndex("any") + 3, .fields = &.{types.EnumField{
-        .name = "__placeholder",
-        .value = 0,
-    }}, .definitions = &.{}, .scope = 0, .expr = 0, .source = 0 } } },
+    .{ .name = "__builtin_metadata", .info = .{ .Enum = .{ .mutable = false, .name = Resolver.BuiltinIndex("any") + 3, .fields = &.{types.EnumField{.name = "__placeholder", .value = 0,}}, .definitions = &.{}, .scope = 0, .expr = 0, .source = 0 } } },
     // []u8
-    .{ .name = "[]u8", .info = .{
-        .Pointer = .{
-            .mutable = false,
-            .child = 2,
-            .size = .Slice,
-        },
-    } },
+    .{ .name = "[]u8", .info = .{.Pointer = .{.mutable = false, .child = 2, .size = .Slice,},} },
 };
 
 pub const builtinMetadata = [_][]const u8{

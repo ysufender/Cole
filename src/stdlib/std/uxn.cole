@@ -64,6 +64,10 @@ pub let isUxn = #(@comptime) fn () -> bool {
     return (b[0] == 'u' or b[0] == 'U') and (b[1] == 'x' or b[1] == 'X') and (b[2] == 'n' or b[2] == 'N');
 };
 
+pub let yield = fn () -> noreturn {
+    code "BRK";
+};
+
 pub let halt = fn (exitCode: u8) -> noreturn {
     if isUxn() {
         let codeVal = exitCode;

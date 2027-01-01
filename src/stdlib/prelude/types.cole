@@ -24,114 +24,6 @@ pub let HostAllocator = struct {
     };
 };
 
-
-pub let BackendHost = struct {
-    ctx: *mut void,
-    allocator: *HostAllocator,
-    outputFile: []u8,
-    workingDir: []u8,
-    backend: []u8,
-    target: u32,
-    isDebug: bool,
-
-    nodeCount: u32,
-    keyNodeCount: u32,
-    dataCount: u32,
-    stringCount: u32,
-    functionCount: u32,
-    constantCount: u32,
-    typeCount: u32,
-    topLevelAsmCount: u32,
-
-    _getNode: *fn (*mut void, u32, *mut JirNodeInfo) -> bool,
-    _getNodeType: *fn (*mut void, u32, *mut u32) -> bool,
-    _getKeyNode: *fn (*mut void, u32, *mut u32) -> bool,
-    _getData: *fn (*mut void, u32, *mut u32) -> bool,
-    _getString: *fn (*mut void, u32) -> []u8,
-    _getFunction: *fn (*mut void, u32, *mut JirFunctionInfo) -> bool,
-    _getConstant: *fn (*mut void, u32, *mut JirConstantInfo) -> bool,
-    _getTopLevelAsm: *fn (*mut void, u32, *mut u32) -> bool,
-    _hasMetadata: *fn (*mut void, u32, []u8) -> bool,
-
-    _getType: *fn (*mut void, u32, *mut JirTypeInfo) -> bool,
-    _getField: *fn (*mut void, u32, u32, *mut JirFieldInfo) -> bool,
-    _getEnumField: *fn (*mut void, u32, u32, *mut JirEnumFieldInfo) -> bool,
-    _getFunctionArgType: *fn (*mut void, u32, u32, *mut u32) -> bool,
-
-    _openOutput: *fn (*mut void, []u8) -> bool,
-    _writeOutput: *fn (*mut void, []u8) -> bool,
-    _closeOutput: *fn (*mut void, *mut []u8) -> bool,
-    _report: *fn (*mut void, []u8) -> void,
-
-    pub let getNode = fn (self: *BackendHost, index: u32, out: *mut JirNodeInfo) -> bool {
-        return self._getNode(self.ctx, index, out);
-    };
-
-    pub let getNodeType = fn (self: *BackendHost, index: u32, out: *mut u32) -> bool {
-        return self._getNodeType(self.ctx, index, out);
-    };
-
-    pub let getKeyNode = fn (self: *BackendHost, index: u32, out: *mut u32) -> bool {
-        return self._getKeyNode(self.ctx, index, out);
-    };
-
-    pub let getData = fn (self: *BackendHost, index: u32, out: *mut u32) -> bool {
-        return self._getData(self.ctx, index, out);
-    };
-
-    pub let getString = fn (self: *BackendHost, index: u32) -> []u8 {
-        return self._getString(self.ctx, index);
-    };
-
-    pub let getFunction = fn (self: *BackendHost, index: u32, out: *mut JirFunctionInfo) -> bool {
-        return self._getFunction(self.ctx, index, out);
-    };
-
-    pub let getConstant = fn (self: *BackendHost, index: u32, out: *mut JirConstantInfo) -> bool {
-        return self._getConstant(self.ctx, index, out);
-    };
-
-    pub let getTopLevelAsm = fn (self: *BackendHost, index: u32, out: *mut u32) -> bool {
-        return self._getTopLevelAsm(self.ctx, index, out);
-    };
-
-    pub let hasMetadata = fn (self: *BackendHost, nodePtr: u32, name: []u8) -> bool {
-        return self._hasMetadata(self.ctx, nodePtr, name);
-    };
-
-    pub let getType = fn (self: *BackendHost, index: u32, out: *mut JirTypeInfo) -> bool {
-        return self._getType(self.ctx, index, out);
-    };
-
-    pub let getField = fn (self: *BackendHost, typeId: u32, fieldIndex: u32, out: *mut JirFieldInfo) -> bool {
-        return self._getField(self.ctx, typeId, fieldIndex, out);
-    };
-
-    pub let getEnumField = fn (self: *BackendHost, typeId: u32, fieldIndex: u32, out: *mut JirEnumFieldInfo) -> bool {
-        return self._getEnumField(self.ctx, typeId, fieldIndex, out);
-    };
-
-    pub let getFunctionArgType = fn (self: *BackendHost, typeId: u32, argIndex: u32, out: *mut u32) -> bool {
-        return self._getFunctionArgType(self.ctx, typeId, argIndex, out);
-    };
-
-    pub let openOutput = fn (self: *BackendHost, name: []u8) -> bool {
-        return self._openOutput(self.ctx, name);
-    };
-
-    pub let writeOutput = fn (self: *BackendHost, chunk: []u8) -> bool {
-        return self._writeOutput(self.ctx, chunk);
-    };
-
-    pub let closeOutput = fn (self: *BackendHost, outPath: *mut []u8) -> bool {
-        return self._closeOutput(self.ctx, outPath);
-    };
-
-    pub let report = fn (self: *BackendHost, message: []u8) -> void {
-        self._report(self.ctx, message);
-    };
-};
-
 pub let CliStatus = enum {
     Ok,
     Terminate,
@@ -416,4 +308,232 @@ pub let Settings = struct {
 pub let CliResult = struct {
     status: CliStatus,
     settings: Settings,
+};
+
+
+pub let BackendStatus = enum {
+    Pass,
+    Handled,
+    Err,
+};
+
+pub let JirNodeType = enum {
+    TypeDef,
+    FunctionDef,
+    VariableDef,
+    Identifier,
+    Assignment,
+    Return,
+    Scope,
+    Exit,
+    Reference,
+    Dereference,
+    Call,
+    Literal,
+    Add,
+    Sub,
+    Div,
+    Mul,
+    LeftShift,
+    RightShift,
+    Label,
+    Dot,
+    Grouping,
+    Jump,
+    JumpIf,
+    Lesser,
+    LesserEqual,
+    Greater,
+    GreaterEqual,
+    Equal,
+    NotEqual,
+    Ternary,
+    Invert,
+    Xor,
+    BitwiseOr,
+    BitwiseAnd,
+    Not,
+    Negation,
+    Construction,
+    Code,
+    Mod,
+    Discard,
+    StatementExpr,
+};
+
+pub let JirNodeInfo = struct {
+    type: u32,
+    value: u32,
+};
+
+pub let JirFunctionInfo = struct {
+    name: u32,
+    signature: u32,
+    argsPtr: *u32,
+    argsLen: usize,
+    body: u32,
+    source: u32,
+    scope: u32,
+    expr: u32,
+};
+
+pub let JirConstantKind = enum {
+    Integer,
+    String,
+    Float,
+    Aggregate,
+    Array,
+    Undefined,
+    Function,
+    Type,
+    Void,
+};
+
+pub let JirConstantInfo = struct {
+    kind: u32,
+    subKind: u32,
+    u64Val: usize,
+    strPtr: u32,
+    typeId: u32,
+    rangeStart: u32,
+    rangeEnd: u32,
+};
+
+pub let JirTypeKind = typeInfo(builtin::TypeInfo).Union.tag;
+
+/*
+ *  Kind	subKind	            childType	length	      namePtr
+ *  Struct	isTuple	            0	        fields.len	  name
+ *  Union	isTagged            tag	        fields.len	  name
+ *  Enum	0	                0	        fields.len	  name
+ *  Array	isCStyle            child	    len	          0
+ *  Func	variadic	        returnType	argTypes.len  0
+ *  Pointer	@intFromEnum(size)	child	    0	          0
+ *  Integer	size (bits)	        signed	    0	          0
+ *  Float	size (bits)	        0	        0	          0
+ */
+pub let JirTypeInfo = struct {
+    kind: u32,
+    subKind: u32,
+    childType: u32,
+    length: u32,
+    namePtr: u32,
+};
+
+pub let JirFieldInfo = struct {
+    namePtr: u32,
+    valueType: u32,
+    isComptime: bool,
+};
+
+pub let JirEnumFieldInfo = struct {
+    name: []u8,
+    value: u32,
+};
+
+pub let BackendHost = struct {
+    ctx: *mut void,
+    allocator: *HostAllocator,
+    outputFile: []u8,
+    workingDir: []u8,
+    backend: []u8,
+    target: u32,
+    isDebug: bool,
+
+    nodeCount: u32,
+    keyNodeCount: u32,
+    dataCount: u32,
+    stringCount: u32,
+    functionCount: u32,
+    constantCount: u32,
+    typeCount: u32,
+    topLevelAsmCount: u32,
+
+    _getNode: *fn (*mut void, u32, *mut JirNodeInfo) -> bool,
+    _getNodeType: *fn (*mut void, u32, *mut u32) -> bool,
+    _getKeyNode: *fn (*mut void, u32, *mut u32) -> bool,
+    _getData: *fn (*mut void, u32, *mut u32) -> bool,
+    _getString: *fn (*mut void, u32) -> []u8,
+    _getFunction: *fn (*mut void, u32, *mut JirFunctionInfo) -> bool,
+    _getConstant: *fn (*mut void, u32, *mut JirConstantInfo) -> bool,
+    _getTopLevelAsm: *fn (*mut void, u32, *mut u32) -> bool,
+    _hasMetadata: *fn (*mut void, u32, []u8) -> bool,
+
+    _getType: *fn (*mut void, u32, *mut JirTypeInfo) -> bool,
+    _getField: *fn (*mut void, u32, u32, *mut JirFieldInfo) -> bool,
+    _getEnumField: *fn (*mut void, u32, u32, *mut JirEnumFieldInfo) -> bool,
+    _getFunctionArgType: *fn (*mut void, u32, u32, *mut u32) -> bool,
+
+    _openOutput: *fn (*mut void, []u8) -> bool,
+    _writeOutput: *fn (*mut void, []u8) -> bool,
+    _closeOutput: *fn (*mut void, *mut []u8) -> bool,
+    _report: *fn (*mut void, []u8) -> void,
+
+    pub let getNode = fn (self: *BackendHost, index: u32, out: *mut JirNodeInfo) -> bool {
+        return self._getNode(self.ctx, index, out);
+    };
+
+    pub let getNodeType = fn (self: *BackendHost, index: u32, out: *mut u32) -> bool {
+        return self._getNodeType(self.ctx, index, out);
+    };
+
+    pub let getKeyNode = fn (self: *BackendHost, index: u32, out: *mut u32) -> bool {
+        return self._getKeyNode(self.ctx, index, out);
+    };
+
+    pub let getData = fn (self: *BackendHost, index: u32, out: *mut u32) -> bool {
+        return self._getData(self.ctx, index, out);
+    };
+
+    pub let getString = fn (self: *BackendHost, index: u32) -> []u8 {
+        return self._getString(self.ctx, index);
+    };
+
+    pub let getFunction = fn (self: *BackendHost, index: u32, out: *mut JirFunctionInfo) -> bool {
+        return self._getFunction(self.ctx, index, out);
+    };
+
+    pub let getConstant = fn (self: *BackendHost, index: u32, out: *mut JirConstantInfo) -> bool {
+        return self._getConstant(self.ctx, index, out);
+    };
+
+    pub let getTopLevelAsm = fn (self: *BackendHost, index: u32, out: *mut u32) -> bool {
+        return self._getTopLevelAsm(self.ctx, index, out);
+    };
+
+    pub let hasMetadata = fn (self: *BackendHost, nodePtr: u32, name: []u8) -> bool {
+        return self._hasMetadata(self.ctx, nodePtr, name);
+    };
+
+    pub let getType = fn (self: *BackendHost, index: u32, out: *mut JirTypeInfo) -> bool {
+        return self._getType(self.ctx, index, out);
+    };
+
+    pub let getField = fn (self: *BackendHost, typeId: u32, fieldIndex: u32, out: *mut JirFieldInfo) -> bool {
+        return self._getField(self.ctx, typeId, fieldIndex, out);
+    };
+
+    pub let getEnumField = fn (self: *BackendHost, typeId: u32, fieldIndex: u32, out: *mut JirEnumFieldInfo) -> bool {
+        return self._getEnumField(self.ctx, typeId, fieldIndex, out);
+    };
+
+    pub let getFunctionArgType = fn (self: *BackendHost, typeId: u32, argIndex: u32, out: *mut u32) -> bool {
+        return self._getFunctionArgType(self.ctx, typeId, argIndex, out);
+    };
+
+    pub let openOutput = fn (self: *BackendHost, name: []u8) -> bool {
+        return self._openOutput(self.ctx, name);
+    };
+
+    pub let writeOutput = fn (self: *BackendHost, chunk: []u8) -> bool {
+        return self._writeOutput(self.ctx, chunk);
+    };
+
+    pub let closeOutput = fn (self: *BackendHost, outPath: *mut []u8) -> bool {
+        return self._closeOutput(self.ctx, outPath);
+    };
+
+    pub let report = fn (self: *BackendHost, message: []u8) -> void {
+        self._report(self.ctx, message);
+    };
 };

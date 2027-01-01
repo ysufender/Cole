@@ -100,6 +100,19 @@ pub fn fromJIR(jir: JIR.Base, allocator: Allocator, typechecker: *Typechecker) E
 }
 
 pub fn build(self: *Builder) Error!JAIR {
+    if (self.typechecker.context.settings.buildInfo.target == .Executable) {
+        const expectedEntryType = comptime Comptime.Folder.Builtin.Type("[]u8") + 1;
+        for (0..self.jir.functions.len) |fnIdx| {
+            const func = self.jir.functions.get(@intCast(fnIdx));
+            if (!std.mem.eql(u8, self.jir.strings[func.name], "root::main")) continue;
+            if (func.signature != expectedEntryType) {
+                self.typechecker.report("Unexpected type of entry point 'main' for QBE backend. Expected '*fn ([][]u8) -> i32'.", .{});
+                return Error.TypeMismatch;
+            }
+            break;
+        }
+    }
+
     try self.collectExterns();
 
     for (0..self.jir.types.len) |id| {

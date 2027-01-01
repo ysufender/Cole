@@ -258,13 +258,12 @@ pub fn typecheck(self: *Typechecker, allocator: Allocator) Error!JIR {
             return Error.PublicEntryPoint;
         }
 
-        const mainType = try self.typecheckDecl(mainPtr, entryPointID);
+        const mainType = try self.typecheckDecl(mainPtr, null);
         self.clearFlags();
-        if (mainType != entryPointID) {
+        if (self.typeTable.get(mainType) != .Function) {
             const main = self.symbols.getDecl(mainPtr);
             self.lastToken = main.token;
-            self.report("Unexpected type of entry point 'main'. Expected '{s}', received '{s}'", .{
-                try self.typeName(allocator, entryPointID),
+            self.report("Expected entry point 'main' to be a function, received '{s}'", .{
                 try self.typeName(allocator, mainType),
             });
             return Error.TypeMismatch;

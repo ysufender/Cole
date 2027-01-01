@@ -1435,6 +1435,7 @@ pub let compile = fn (host: *Types::BackendHost, outPath: *mut []u8) -> Types::B
     let fi: mut u32 = 0;
     while fi < host.functionCount {
         let func: mut Types::JirFunctionInfo = default;
+
         if host.getFunction(fi, func.&) {
             _ = e.fnNames.&.append(gpa, host.getString(func.name));
         }
@@ -1474,6 +1475,19 @@ pub let compile = fn (host: *Types::BackendHost, outPath: *mut []u8) -> Types::B
     while i < host.functionCount and !e.failed {
         let func: mut Types::JirFunctionInfo = default;
         if host.getFunction(i, func.&) and String::equals(host.getString(func.name), entryName) {
+            let sigInfo: mut Types::JirTypeInfo = default;
+            let retInfo: mut Types::JirTypeInfo = default;
+            if !host.getType(func.signature, sigInfo.&) or
+                sigInfo.kind != cast(Types::JirTypeKind::Function) or
+                sigInfo.length != 0 or
+                sigInfo.subKind != 0 or
+                !host.getType(sigInfo.childType, retInfo.&) or
+                retInfo.kind != cast(Types::JirTypeKind::Noreturn)
+            {
+                host.report("UXN: expected entry point 'main' to have type '*fn () -> noreturn'.");
+                return @Err;
+            }
+
             mainIdx = i;
             mainArgCount = func.argsLen;
         }

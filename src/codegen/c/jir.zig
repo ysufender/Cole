@@ -31,7 +31,7 @@ pub const Ptr = defines.Offset;
 pub const Node = extern struct {
     pub const List = MultiArrayList(Node);
 
-    pub const Type = enum {
+    pub const Type = enum(u32) {
         TypeDef,
         FunctionDef,
         VariableDef,
